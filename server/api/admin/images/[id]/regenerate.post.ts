@@ -2,9 +2,9 @@ import { db } from 'hub:db'
 import { z } from 'zod'
 import { Jimp } from 'jimp'
 import type { VariantType } from '~~/shared/types/image'
-import { eq } from 'drizzle-orm'
+import { and, eq, gt } from 'drizzle-orm'
 import { blob } from 'hub:blob'
-import { images } from '../../../../db/schema'
+import { imageVariantBackfillJobs, images } from '../../../../db/schema'
 import { generateImageVariants } from '../../../../utils/generateImageVariants'
 
 const extToMime = (ext: string): 'image/jpeg' | 'image/png' | 'image/gif' | 'image/bmp' | 'image/tiff' | 'image/x-ms-bmp' => {
@@ -32,6 +32,28 @@ export default eventHandler(async (event) => {
   if (!session?.user || session.user.role !== 'admin') {
     throw createError({ statusCode: 403, statusMessage: 'Admin access required' })
   }
+
+  const backfillJobId = getRequestHeader(event, 'x-image-backfill-job')
+  const backfillLockToken = getRequestHeader(event, 'x-image-backfill-lock')
+  if (Boolean(backfillJobId) !== Boolean(backfillLockToken)) {
+    throw createError({ statusCode: 400, statusMessage: 'Incomplete backfill ownership context' })
+  }
+  const assertBackfillOwnership = async () => {
+    if (!backfillJobId || !backfillLockToken) return
+    const now = new Date()
+    const owner = await db.select({ id: imageVariantBackfillJobs.id })
+      .from(imageVariantBackfillJobs)
+      .where(and(
+        eq(imageVariantBackfillJobs.id, backfillJobId),
+        eq(imageVariantBackfillJobs.lockToken, backfillLockToken),
+        gt(imageVariantBackfillJobs.lockedUntil, now),
+      ))
+      .get()
+    if (!owner) {
+      throw createError({ statusCode: 409, statusMessage: 'Backfill job lease was lost' })
+    }
+  }
+  await assertBackfillOwnership()
 
   const { id } = await getValidatedRouterParams(event, z.object({ id: z.string().min(1) }).parse)
 
@@ -83,9 +105,11 @@ export default eventHandler(async (event) => {
     extension: ext,
     mimeType: mime,
     existingVariants: variants,
+    beforeWrite: assertBackfillOwnership,
   })
 
   // Update DB
+  await assertBackfillOwnership()
   const updated = await db.update(images)
     .set({
       variants: JSON.stringify(newVariants),

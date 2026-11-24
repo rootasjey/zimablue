@@ -67,20 +67,24 @@ export default eventHandler(async (event) => {
     }
   }
 
-  async function withLeaseHeartbeat<T>(operation: () => Promise<T>): Promise<T> {
+  async function withLeaseHeartbeat<T>(operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
     let leaseError: unknown
     let renewalTask = Promise.resolve()
+    const controller = new AbortController()
     const timer = setInterval(() => {
       renewalTask = renewalTask
         .then(async () => {
           await renewLease()
           leaseError = undefined
         })
-        .catch((error: unknown) => { leaseError = error })
+        .catch((error: unknown) => {
+          leaseError = error
+          controller.abort(error)
+        })
     }, LOCK_RENEW_INTERVAL_MS)
 
     try {
-      const result = await operation()
+      const result = await operation(controller.signal)
       clearInterval(timer)
       await renewalTask
       if (leaseError) throw leaseError
@@ -140,11 +144,16 @@ export default eventHandler(async (event) => {
       if (!claimed) continue
 
       try {
-        const response = await withLeaseHeartbeat(() => $fetch<{ success: boolean, data?: { variants?: string | unknown[] } }>(
+        const response = await withLeaseHeartbeat(signal => $fetch<{ success: boolean, data?: { variants?: string | unknown[] } }>(
             `/api/admin/images/${item.imageId}/regenerate`,
             {
               method: 'POST',
-              headers: { cookie: getRequestHeader(event, 'cookie') ?? '' },
+              signal,
+              headers: {
+                cookie: getRequestHeader(event, 'cookie') ?? '',
+                'x-image-backfill-job': jobId,
+                'x-image-backfill-lock': lockToken,
+              },
             },
           ))
         await renewLease()
@@ -196,10 +205,15 @@ export default eventHandler(async (event) => {
       .from(imageVariantBackfillItems)
       .where(eq(imageVariantBackfillItems.jobId, jobId))
       .all()
-    const hasPending = remaining.some(item => item.status === 'pending' || item.status === 'processing')
+    const statusCounts = { pending: 0, processing: 0, completed: 0, failed: 0 }
+    for (const item of remaining) statusCounts[item.status]++
+    const hasPending = statusCounts.pending > 0 || statusCounts.processing > 0
+    const jobStatus = hasPending
+      ? 'pending'
+      : statusCounts.failed > 0 ? 'completed_with_errors' : 'completed'
     const released = await db.update(imageVariantBackfillJobs)
       .set({
-        status: hasPending ? 'pending' : 'completed',
+        status: jobStatus,
         lockToken: null,
         lockedUntil: null,
         updatedAt: new Date(),
@@ -212,7 +226,7 @@ export default eventHandler(async (event) => {
       .get()
     if (!released) throw createError({ statusCode: 409, statusMessage: 'Backfill job lease was lost before release' })
 
-    return { success: true, jobId, batchSize: batch.length, results, hasMore: hasPending }
+    return { success: true, jobId, batchSize: batch.length, results, hasMore: hasPending, jobStatus, statusCounts }
   } catch (error) {
     await db.update(imageVariantBackfillJobs)
       .set({ lockToken: null, lockedUntil: null, updatedAt: new Date() })
