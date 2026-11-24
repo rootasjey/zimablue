@@ -1,0 +1,12 @@
+# Image variant backfill
+
+The admin API supports resumable AVIF variant regeneration from a durable D1 snapshot. All routes require an admin session.
+
+1. Create a snapshot with `POST /api/admin/images/backfill`. The response includes the immutable `jobId`, snapshot timestamp, image count, and highest image ID. Every image row is included, including aspect group members. GIF entries expect standard variants only; other supported source formats also expect AVIF `xs`, `sm`, `md`, and `lg` variants.
+2. Process the next batch with `POST /api/admin/images/{jobId}/batch`. Each request handles up to 20 IDs and returns an outcome for every attempted image. Call again while `hasMore` is true.
+3. Read the full manifest and summary with `GET /api/admin/images/{jobId}`. It lists expected variants, attempts, final status, errors, and image IDs added since the snapshot.
+4. Retry failures by posting `{ "retryFailed": true }` to the batch route. Retrying is explicit; successful entries are not regenerated again.
+
+The job lock prevents concurrent batches. If a Worker invocation is interrupted, the lock expires after 15 minutes and any item left in `processing` is returned to the retry queue. Deleted images, missing source blobs, regeneration errors, and missing expected variants remain visible as failed manifest entries.
+
+The legacy `POST /api/admin/images/regenerate` endpoint is not suitable for this workflow because it processes the current image list as one non-resumable operation.
