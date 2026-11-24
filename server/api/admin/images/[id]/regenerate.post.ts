@@ -6,6 +6,7 @@ import { and, eq, exists, gt } from 'drizzle-orm'
 import { blob } from 'hub:blob'
 import { imageVariantBackfillJobs, images } from '../../../../db/schema'
 import { generateImageVariants } from '../../../../utils/generateImageVariants'
+import { IMAGE_SIZES } from '../../../../utils/images'
 
 const extToMime = (ext: string): 'image/jpeg' | 'image/png' | 'image/gif' | 'image/bmp' | 'image/tiff' | 'image/x-ms-bmp' => {
   switch (ext.toLowerCase()) {
@@ -35,8 +36,22 @@ export default eventHandler(async (event) => {
 
   const backfillJobId = getRequestHeader(event, 'x-image-backfill-job')
   const backfillLockToken = getRequestHeader(event, 'x-image-backfill-lock')
+  const manifestExpectedHeader = getRequestHeader(event, 'x-image-backfill-expected')
   if (Boolean(backfillJobId) !== Boolean(backfillLockToken)) {
     throw createError({ statusCode: 400, statusMessage: 'Incomplete backfill ownership context' })
+  }
+  let manifestExpectedVariants: string[] | undefined
+  if (manifestExpectedHeader) {
+    if (!backfillJobId || !backfillLockToken) {
+      throw createError({ statusCode: 400, statusMessage: 'Expected variants require backfill ownership context' })
+    }
+    try {
+      const parsed = JSON.parse(manifestExpectedHeader) as unknown
+      if (!Array.isArray(parsed) || parsed.some(value => typeof value !== 'string')) throw new Error('Invalid expected variants')
+      manifestExpectedVariants = parsed as string[]
+    } catch {
+      throw createError({ statusCode: 400, statusMessage: 'Invalid expected variants header' })
+    }
   }
   const assertBackfillOwnership = async () => {
     if (!backfillJobId || !backfillLockToken) return
@@ -111,6 +126,26 @@ export default eventHandler(async (event) => {
     beforeWrite: assertBackfillOwnership,
     ignoreExistingPaths: Boolean(backfillJobId),
   })
+
+  const extension = ext.toLowerCase()
+  const standardFormat = extension === 'jpg' ? 'jpeg' : extension
+  const expectedVariants = [
+    ...IMAGE_SIZES.map(({ suffix }) => `${suffix}:${standardFormat}`),
+    ...(mime === 'image/gif' ? [] : ['xs:avif', 'sm:avif', 'md:avif', 'lg:avif']),
+    ...(manifestExpectedVariants ?? []),
+  ]
+  const actualVariants = new Set(newVariants.map((variant) => {
+    const variantExtension = variant.pathname.split('.').pop()?.toLowerCase()
+    const format = variant.format ?? (variantExtension === 'jpg' ? 'jpeg' : variantExtension)
+    return `${variant.size}:${format}`
+  }))
+  const missingVariants = [...new Set(expectedVariants)].filter(key => !actualVariants.has(key))
+  if (missingVariants.length) {
+    throw createError({
+      statusCode: 502,
+      statusMessage: `Regeneration did not produce expected variants: ${missingVariants.join(', ')}`,
+    })
+  }
 
   // Update DB
   await assertBackfillOwnership()

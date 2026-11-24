@@ -153,6 +153,7 @@ export default eventHandler(async (event) => {
                 cookie: getRequestHeader(event, 'cookie') ?? '',
                 'x-image-backfill-job': jobId,
                 'x-image-backfill-lock': lockToken,
+                'x-image-backfill-expected': item.expectedVariants,
               },
             },
           ))
