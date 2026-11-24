@@ -5,8 +5,8 @@ CREATE TABLE IF NOT EXISTS image_variant_backfill_jobs (
   total_images INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'snapshotting',
   locked_until INTEGER,
-  created_at INTEGER NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at INTEGER NOT NULL DEFAULT CURRENT_TIMESTAMP
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
 CREATE TABLE IF NOT EXISTS image_variant_backfill_items (
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS image_variant_backfill_items (
   status TEXT NOT NULL DEFAULT 'pending',
   attempts INTEGER NOT NULL DEFAULT 0,
   last_error TEXT,
-  updated_at INTEGER NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
   PRIMARY KEY (job_id, image_id),
   FOREIGN KEY (job_id) REFERENCES image_variant_backfill_jobs(id) ON DELETE CASCADE
 );

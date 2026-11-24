@@ -72,12 +72,7 @@ export default eventHandler(async (event) => {
   const ext = sourcePath.split('.').pop() || 'jpg'
   const mime = extToMime(ext)
 
-  // Re-upload original to the same path to refresh metadata
-  const originalBuffer = await image.getBuffer(mime)
-  const originalArray = new Uint8Array(originalBuffer)
-  await blob.put((original?.pathname) || sourcePath, new Blob([originalArray], { type: mime }), { addRandomSuffix: false })
-
-  // Regenerate every derivative, preserving stored paths when available.
+  // Regenerate derivatives without re-encoding or overwriting the source blob.
   const originalPath = original?.pathname || sourcePath
   const pathForPrefix = originalPath
   const prefix = pathForPrefix.substring(0, pathForPrefix.lastIndexOf('/'))

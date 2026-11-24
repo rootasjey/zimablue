@@ -86,7 +86,10 @@ export default eventHandler(async (event) => {
       try {
         const response = await $fetch<{ success: boolean, data?: { variants?: string | unknown[] } }>(
           `/api/admin/images/${item.imageId}/regenerate`,
-          { method: 'POST' },
+          {
+            method: 'POST',
+            headers: { cookie: getRequestHeader(event, 'cookie') ?? '' },
+          },
         )
         type GeneratedVariant = { size: string, format?: string, pathname?: string }
         const variants = typeof response.data?.variants === 'string'
