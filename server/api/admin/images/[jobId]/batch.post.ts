@@ -1,10 +1,11 @@
 import { db } from 'hub:db'
-import { and, asc, eq, lte, or, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, lte, or, sql } from 'drizzle-orm'
 import { imageVariantBackfillItems, imageVariantBackfillJobs } from '../../../../db/schema'
 
 const DEFAULT_BATCH_SIZE = 20
 const MAX_BATCH_SIZE = 20
 const LOCK_DURATION_MS = 15 * 60 * 1000
+const LOCK_RENEW_INTERVAL_MS = 60 * 1000
 
 function errorMessage(error: unknown): string {
   if (error && typeof error === 'object' && 'data' in error) {
@@ -24,15 +25,22 @@ export default eventHandler(async (event) => {
 
   const jobId = getRouterParam(event, 'jobId')
   if (!jobId) throw createError({ statusCode: 400, statusMessage: 'Job ID is required' })
+  const targetJobId = jobId
   const body = await readBody<{ limit?: number, retryFailed?: boolean }>(event)
   const limit = Number.isInteger(body?.limit)
     ? Math.max(1, Math.min(body.limit!, MAX_BATCH_SIZE))
     : DEFAULT_BATCH_SIZE
   const retryFailed = body?.retryFailed === true
   const now = new Date()
+  const lockToken = crypto.randomUUID()
 
   const job = await db.update(imageVariantBackfillJobs)
-    .set({ lockedUntil: new Date(now.getTime() + LOCK_DURATION_MS), status: 'in_progress', updatedAt: now })
+    .set({
+      lockToken,
+      lockedUntil: new Date(now.getTime() + LOCK_DURATION_MS),
+      status: 'in_progress',
+      updatedAt: now,
+    })
     .where(and(
       eq(imageVariantBackfillJobs.id, jobId),
       or(lte(imageVariantBackfillJobs.lockedUntil, now), sql`${imageVariantBackfillJobs.lockedUntil} IS NULL`),
@@ -43,9 +51,52 @@ export default eventHandler(async (event) => {
     throw createError({ statusCode: 409, statusMessage: 'Job is missing or another batch is running' })
   }
 
+  async function renewLease(): Promise<void> {
+    const renewedAt = new Date()
+    const renewed = await db.update(imageVariantBackfillJobs)
+      .set({ lockedUntil: new Date(renewedAt.getTime() + LOCK_DURATION_MS), updatedAt: renewedAt })
+      .where(and(
+        eq(imageVariantBackfillJobs.id, targetJobId),
+        eq(imageVariantBackfillJobs.lockToken, lockToken),
+        gt(imageVariantBackfillJobs.lockedUntil, renewedAt),
+      ))
+      .returning({ id: imageVariantBackfillJobs.id })
+      .get()
+    if (!renewed) {
+      throw createError({ statusCode: 409, statusMessage: 'Backfill job lease was lost' })
+    }
+  }
+
+  async function withLeaseHeartbeat<T>(operation: () => Promise<T>): Promise<T> {
+    let leaseError: unknown
+    let renewalTask = Promise.resolve()
+    const timer = setInterval(() => {
+      renewalTask = renewalTask
+        .then(async () => {
+          await renewLease()
+          leaseError = undefined
+        })
+        .catch((error: unknown) => { leaseError = error })
+    }, LOCK_RENEW_INTERVAL_MS)
+
+    try {
+      const result = await operation()
+      clearInterval(timer)
+      await renewalTask
+      if (leaseError) throw leaseError
+      return result
+    } catch (error) {
+      clearInterval(timer)
+      await renewalTask
+      if (leaseError) throw leaseError
+      throw error
+    }
+  }
+
   try {
     // Processing rows left behind by an interrupted request become retryable
     // once its lease expires and another request acquires the job lock.
+    await renewLease()
     await db.update(imageVariantBackfillItems)
       .set({ status: 'pending', updatedAt: now })
       .where(and(
@@ -72,7 +123,8 @@ export default eventHandler(async (event) => {
 
     const results: Array<{ imageId: number, status: 'completed' | 'failed', error?: string }> = []
     for (const item of batch) {
-      await db.update(imageVariantBackfillItems)
+      await renewLease()
+      const claimed = await db.update(imageVariantBackfillItems)
         .set({
           status: 'processing',
           attempts: sql`${imageVariantBackfillItems.attempts} + 1`,
@@ -81,16 +133,21 @@ export default eventHandler(async (event) => {
         .where(and(
           eq(imageVariantBackfillItems.jobId, jobId),
           eq(imageVariantBackfillItems.imageId, item.imageId),
+          eq(imageVariantBackfillItems.status, 'pending'),
         ))
+        .returning({ imageId: imageVariantBackfillItems.imageId })
+        .get()
+      if (!claimed) continue
 
       try {
-        const response = await $fetch<{ success: boolean, data?: { variants?: string | unknown[] } }>(
-          `/api/admin/images/${item.imageId}/regenerate`,
-          {
-            method: 'POST',
-            headers: { cookie: getRequestHeader(event, 'cookie') ?? '' },
-          },
-        )
+        const response = await withLeaseHeartbeat(() => $fetch<{ success: boolean, data?: { variants?: string | unknown[] } }>(
+            `/api/admin/images/${item.imageId}/regenerate`,
+            {
+              method: 'POST',
+              headers: { cookie: getRequestHeader(event, 'cookie') ?? '' },
+            },
+          ))
+        await renewLease()
         type GeneratedVariant = { size: string, format?: string, pathname?: string }
         const variants = typeof response.data?.variants === 'string'
           ? JSON.parse(response.data.variants) as GeneratedVariant[]
@@ -106,37 +163,63 @@ export default eventHandler(async (event) => {
           throw new Error(missing.length ? `Expected variants missing: ${missing.join(', ')}` : 'Regeneration failed')
         }
 
-        await db.update(imageVariantBackfillItems)
+        const completed = await db.update(imageVariantBackfillItems)
           .set({ status: 'completed', lastError: null, updatedAt: new Date() })
-          .where(and(eq(imageVariantBackfillItems.jobId, jobId), eq(imageVariantBackfillItems.imageId, item.imageId)))
+          .where(and(
+            eq(imageVariantBackfillItems.jobId, jobId),
+            eq(imageVariantBackfillItems.imageId, item.imageId),
+            eq(imageVariantBackfillItems.status, 'processing'),
+          ))
+          .returning({ imageId: imageVariantBackfillItems.imageId })
+          .get()
+        if (!completed) throw createError({ statusCode: 409, statusMessage: 'Backfill item is no longer owned by this batch' })
         results.push({ imageId: item.imageId, status: 'completed' })
       } catch (error) {
+        await renewLease()
         const message = errorMessage(error)
-        await db.update(imageVariantBackfillItems)
+        const failed = await db.update(imageVariantBackfillItems)
           .set({ status: 'failed', lastError: message, updatedAt: new Date() })
-          .where(and(eq(imageVariantBackfillItems.jobId, jobId), eq(imageVariantBackfillItems.imageId, item.imageId)))
+          .where(and(
+            eq(imageVariantBackfillItems.jobId, jobId),
+            eq(imageVariantBackfillItems.imageId, item.imageId),
+            eq(imageVariantBackfillItems.status, 'processing'),
+          ))
+          .returning({ imageId: imageVariantBackfillItems.imageId })
+          .get()
+        if (!failed) throw createError({ statusCode: 409, statusMessage: 'Backfill item is no longer owned by this batch' })
         results.push({ imageId: item.imageId, status: 'failed', error: message })
       }
     }
 
+    await renewLease()
     const remaining = await db.select({ status: imageVariantBackfillItems.status })
       .from(imageVariantBackfillItems)
       .where(eq(imageVariantBackfillItems.jobId, jobId))
       .all()
     const hasPending = remaining.some(item => item.status === 'pending' || item.status === 'processing')
-    await db.update(imageVariantBackfillJobs)
+    const released = await db.update(imageVariantBackfillJobs)
       .set({
         status: hasPending ? 'pending' : 'completed',
+        lockToken: null,
         lockedUntil: null,
         updatedAt: new Date(),
       })
-      .where(eq(imageVariantBackfillJobs.id, jobId))
+      .where(and(
+        eq(imageVariantBackfillJobs.id, jobId),
+        eq(imageVariantBackfillJobs.lockToken, lockToken),
+      ))
+      .returning({ id: imageVariantBackfillJobs.id })
+      .get()
+    if (!released) throw createError({ statusCode: 409, statusMessage: 'Backfill job lease was lost before release' })
 
     return { success: true, jobId, batchSize: batch.length, results, hasMore: hasPending }
   } catch (error) {
     await db.update(imageVariantBackfillJobs)
-      .set({ lockedUntil: null, updatedAt: new Date() })
-      .where(eq(imageVariantBackfillJobs.id, jobId))
+      .set({ lockToken: null, lockedUntil: null, updatedAt: new Date() })
+      .where(and(
+        eq(imageVariantBackfillJobs.id, jobId),
+        eq(imageVariantBackfillJobs.lockToken, lockToken),
+      ))
     throw error
   }
 })

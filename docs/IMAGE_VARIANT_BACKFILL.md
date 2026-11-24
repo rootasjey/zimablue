@@ -7,6 +7,6 @@ The admin API supports resumable AVIF variant regeneration from a durable D1 sna
 3. Read the full manifest and summary with `GET /api/admin/images/{jobId}`. It lists expected variants, attempts, final status, errors, and image IDs added since the snapshot.
 4. Retry failures by posting `{ "retryFailed": true }` to the batch route. Retrying is explicit; successful entries are not regenerated again.
 
-The job lock prevents concurrent batches. If a Worker invocation is interrupted, the lock expires after 15 minutes and any item left in `processing` is returned to the retry queue. Deleted images, images without an original source variant, missing source blobs, regeneration errors, and missing expected variants remain visible as failed manifest entries.
+The job lock prevents concurrent batches and renews every minute while a variant is being generated. Mutations and lock release require the current job's ownership token. If a Worker invocation is interrupted, the lock expires after 15 minutes and any item left in `processing` is returned to the retry queue. Deleted images, images without an original source variant, missing source blobs, regeneration errors, and missing expected variants remain visible as failed manifest entries. Expected formats are derived from each snapshot row's original variant path.
 
 The legacy `POST /api/admin/images/regenerate` endpoint is not suitable for this workflow because it processes the current image list as one non-resumable operation.

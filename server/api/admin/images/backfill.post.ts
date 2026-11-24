@@ -8,8 +8,18 @@ const D1_MAX_PARAMETERS = 100
 const PARAMETERS_PER_ITEM = 5
 const SNAPSHOT_CHUNK_SIZE = Math.floor(D1_MAX_PARAMETERS / PARAMETERS_PER_ITEM)
 
-function expectedVariants(pathname: string): string[] {
-  const extension = pathname.split('.').pop()?.toLowerCase()
+function getOriginalPath(variantsJson: string | null): string | undefined {
+  try {
+    const variants = JSON.parse(variantsJson || '[]') as Array<{ size?: string, pathname?: string }>
+    return variants.find(variant => variant.size === 'original')?.pathname
+  } catch {
+    return undefined
+  }
+}
+
+function expectedVariants(originalPath?: string): string[] {
+  if (!originalPath) return []
+  const extension = originalPath.split('.').pop()?.toLowerCase()
   const variants = IMAGE_SIZES.map(({ suffix }) => `${suffix}:${extension === 'jpg' ? 'jpeg' : extension}`)
   if (extension !== 'gif') {
     for (const size of ['xs', 'sm', 'md', 'lg']) variants.push(`${size}:avif`)
@@ -24,7 +34,7 @@ export default eventHandler(async (event) => {
   }
 
   const snapshotAt = new Date()
-  const rows = await db.select({ id: images.id, pathname: images.pathname })
+  const rows = await db.select({ id: images.id, variants: images.variants })
     .from(images)
     .orderBy(asc(images.id))
     .all()
@@ -43,7 +53,7 @@ export default eventHandler(async (event) => {
       const values = rows.slice(offset, offset + SNAPSHOT_CHUNK_SIZE).map((row) => ({
         jobId,
         imageId: row.id,
-        expectedVariants: JSON.stringify(expectedVariants(row.pathname)),
+        expectedVariants: JSON.stringify(expectedVariants(getOriginalPath(row.variants))),
       }))
       if (values.length) await db.insert(imageVariantBackfillItems).values(values)
     }

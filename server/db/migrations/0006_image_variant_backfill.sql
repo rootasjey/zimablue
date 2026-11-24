@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS image_variant_backfill_jobs (
   max_image_id INTEGER NOT NULL DEFAULT 0,
   total_images INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'snapshotting',
+  lock_token TEXT,
   locked_until INTEGER,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   updated_at INTEGER NOT NULL DEFAULT (unixepoch())

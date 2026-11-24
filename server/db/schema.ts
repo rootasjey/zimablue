@@ -220,6 +220,7 @@ export const imageVariantBackfillJobs = sqliteTable('image_variant_backfill_jobs
   maxImageId: integer('max_image_id').notNull().default(0),
   totalImages: integer('total_images').notNull(),
   status: text('status', { enum: ['snapshotting', 'pending', 'in_progress', 'completed'] }).notNull().default('snapshotting'),
+  lockToken: text('lock_token'),
   lockedUntil: integer('locked_until', { mode: 'timestamp' }),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
