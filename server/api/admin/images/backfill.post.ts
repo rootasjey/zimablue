@@ -4,8 +4,9 @@ import { images, imageVariantBackfillItems, imageVariantBackfillJobs } from '../
 import { IMAGE_SIZES } from '../../../utils/images'
 
 const D1_MAX_PARAMETERS = 100
-const PARAMETERS_PER_ITEM = 3
-const SNAPSHOT_CHUNK_SIZE = Math.floor((D1_MAX_PARAMETERS - 1) / PARAMETERS_PER_ITEM)
+// Drizzle binds jobId, imageId, expectedVariants, status, and attempts per row.
+const PARAMETERS_PER_ITEM = 5
+const SNAPSHOT_CHUNK_SIZE = Math.floor(D1_MAX_PARAMETERS / PARAMETERS_PER_ITEM)
 
 function expectedVariants(pathname: string): string[] {
   const extension = pathname.split('.').pop()?.toLowerCase()
