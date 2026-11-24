@@ -1,6 +1,6 @@
 import { db } from 'hub:db'
-import { and, asc, eq, gt, lte, or, sql } from 'drizzle-orm'
-import { imageVariantBackfillItems, imageVariantBackfillJobs } from '../../../../db/schema'
+import { and, asc, eq, gt, lte, ne, or, sql } from 'drizzle-orm'
+import { imageVariantBackfillItems, imageVariantBackfillJobs, images } from '../../../../db/schema'
 
 const DEFAULT_BATCH_SIZE = 20
 const MAX_BATCH_SIZE = 20
@@ -201,10 +201,30 @@ export default eventHandler(async (event) => {
     }
 
     await renewLease()
-    const remaining = await db.select({ status: imageVariantBackfillItems.status })
+    let remaining = await db.select({ imageId: imageVariantBackfillItems.imageId, status: imageVariantBackfillItems.status })
       .from(imageVariantBackfillItems)
       .where(eq(imageVariantBackfillItems.jobId, jobId))
       .all()
+    const hasMoreWork = remaining.some(item => item.status === 'pending' || item.status === 'processing')
+    if (!hasMoreWork) {
+      const currentImages = await db.select({ id: images.id }).from(images).all()
+      const currentImageIds = new Set(currentImages.map(image => image.id))
+      for (const item of remaining) {
+        if (!currentImageIds.has(item.imageId) && item.status !== 'failed') {
+          await db.update(imageVariantBackfillItems)
+            .set({ status: 'failed', lastError: 'Image was deleted before final backfill reconciliation', updatedAt: new Date() })
+            .where(and(
+              eq(imageVariantBackfillItems.jobId, jobId),
+              eq(imageVariantBackfillItems.imageId, item.imageId),
+              ne(imageVariantBackfillItems.status, 'failed'),
+            ))
+        }
+      }
+      remaining = await db.select({ imageId: imageVariantBackfillItems.imageId, status: imageVariantBackfillItems.status })
+        .from(imageVariantBackfillItems)
+        .where(eq(imageVariantBackfillItems.jobId, jobId))
+        .all()
+    }
     const statusCounts = { pending: 0, processing: 0, completed: 0, failed: 0 }
     for (const item of remaining) statusCounts[item.status]++
     const hasPending = statusCounts.pending > 0 || statusCounts.processing > 0

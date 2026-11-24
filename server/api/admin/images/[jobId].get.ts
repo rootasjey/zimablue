@@ -21,12 +21,25 @@ export default eventHandler(async (event) => {
   const items = await db.select().from(imageVariantBackfillItems)
     .where(eq(imageVariantBackfillItems.jobId, jobId))
     .all()
-  const statusCounts = Object.fromEntries(
-    ['pending', 'processing', 'completed', 'failed'].map(status => [
-      status,
-      items.filter(item => item.status === status).length,
-    ]),
-  )
+  const liveImageRows = await db.select({ id: images.id }).from(images).all()
+  const liveImageIds = new Set(liveImageRows.map(image => image.id))
+  const results = items.map((item) => {
+    const missing = !liveImageIds.has(item.imageId)
+    return {
+      imageId: item.imageId,
+      expectedVariants: JSON.parse(item.expectedVariants) as string[],
+      status: missing ? 'failed' : item.status,
+      attempts: item.attempts,
+      lastError: missing ? 'Image was deleted before the backfill report' : item.lastError,
+      updatedAt: item.updatedAt.toISOString(),
+    }
+  })
+  const statusCounts = { pending: 0, processing: 0, completed: 0, failed: 0 }
+  for (const item of results) statusCounts[item.status]++
+  const hasIncompleteItems = statusCounts.pending > 0 || statusCounts.processing > 0
+  const reportStatus = hasIncompleteItems
+    ? job.status
+    : statusCounts.failed > 0 ? 'completed_with_errors' : 'completed'
   const addedImages = await db.select({ id: images.id })
     .from(images)
     .where(gt(images.id, job.maxImageId))
@@ -36,20 +49,13 @@ export default eventHandler(async (event) => {
     success: true,
     job: {
       id: job.id,
-      status: job.status,
+      status: reportStatus,
       snapshotAt: job.snapshotAt.toISOString(),
       maxImageId: job.maxImageId,
       totalImages: job.totalImages,
       statusCounts,
       addedSinceSnapshot: addedImages,
-      results: items.map(item => ({
-        imageId: item.imageId,
-        expectedVariants: JSON.parse(item.expectedVariants) as string[],
-        status: item.status,
-        attempts: item.attempts,
-        lastError: item.lastError,
-        updatedAt: item.updatedAt.toISOString(),
-      })),
+      results,
     },
   }
 })

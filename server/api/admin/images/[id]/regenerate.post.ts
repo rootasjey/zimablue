@@ -2,7 +2,7 @@ import { db } from 'hub:db'
 import { z } from 'zod'
 import { Jimp } from 'jimp'
 import type { VariantType } from '~~/shared/types/image'
-import { and, eq, gt } from 'drizzle-orm'
+import { and, eq, exists, gt } from 'drizzle-orm'
 import { blob } from 'hub:blob'
 import { imageVariantBackfillJobs, images } from '../../../../db/schema'
 import { generateImageVariants } from '../../../../utils/generateImageVariants'
@@ -98,26 +98,46 @@ export default eventHandler(async (event) => {
   const originalPath = original?.pathname || sourcePath
   const pathForPrefix = originalPath
   const prefix = pathForPrefix.substring(0, pathForPrefix.lastIndexOf('/'))
+  const variantOutputPrefix = backfillJobId && backfillLockToken
+    ? `${prefix}/_backfill/${backfillJobId}/${backfillLockToken}`
+    : prefix
   const newVariants: VariantType[] = await generateImageVariants({
     image,
-    imagePrefix: prefix,
+    imagePrefix: variantOutputPrefix,
     originalPath,
     extension: ext,
     mimeType: mime,
     existingVariants: variants,
     beforeWrite: assertBackfillOwnership,
+    ignoreExistingPaths: Boolean(backfillJobId),
   })
 
   // Update DB
   await assertBackfillOwnership()
+  const updateCondition = backfillJobId && backfillLockToken
+    ? and(
+        eq(images.id, Number(id)),
+        eq(images.variants, imageRow.variants ?? '[]'),
+        exists(db.select({ id: imageVariantBackfillJobs.id })
+          .from(imageVariantBackfillJobs)
+          .where(and(
+            eq(imageVariantBackfillJobs.id, backfillJobId),
+            eq(imageVariantBackfillJobs.lockToken, backfillLockToken),
+            gt(imageVariantBackfillJobs.lockedUntil, new Date()),
+          ))),
+      )
+    : eq(images.id, Number(id))
   const updated = await db.update(images)
     .set({
       variants: JSON.stringify(newVariants),
       updatedAt: new Date()
     })
-    .where(eq(images.id, Number(id)))
+    .where(updateCondition)
     .returning()
     .get()
+  if (!updated) {
+    throw createError({ statusCode: 409, statusMessage: 'Image changed or backfill lease was lost before publishing variants' })
+  }
 
   return { success: true, data: updated }
 })
