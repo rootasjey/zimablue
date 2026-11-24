@@ -221,8 +221,8 @@ export const imageVariantBackfillJobs = sqliteTable('image_variant_backfill_jobs
   totalImages: integer('total_images').notNull(),
   status: text('status', { enum: ['snapshotting', 'pending', 'in_progress', 'completed'] }).notNull().default('snapshotting'),
   lockedUntil: integer('locked_until', { mode: 'timestamp' }),
-  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`CURRENT_TIMESTAMP`),
-  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 })
 
 export const imageVariantBackfillItems = sqliteTable('image_variant_backfill_items', {
@@ -232,7 +232,7 @@ export const imageVariantBackfillItems = sqliteTable('image_variant_backfill_ite
   status: text('status', { enum: ['pending', 'processing', 'completed', 'failed'] }).notNull().default('pending'),
   attempts: integer('attempts').notNull().default(0),
   lastError: text('last_error'),
-  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 }, (table) => ({
   pk: uniqueIndex('idx_image_variant_backfill_job_image').on(table.jobId, table.imageId),
   statusIdx: index('idx_image_variant_backfill_job_status').on(table.jobId, table.status, table.imageId),

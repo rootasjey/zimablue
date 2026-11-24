@@ -3,6 +3,10 @@ import { asc, eq } from 'drizzle-orm'
 import { images, imageVariantBackfillItems, imageVariantBackfillJobs } from '../../../db/schema'
 import { IMAGE_SIZES } from '../../../utils/images'
 
+const D1_MAX_PARAMETERS = 100
+const PARAMETERS_PER_ITEM = 3
+const SNAPSHOT_CHUNK_SIZE = Math.floor((D1_MAX_PARAMETERS - 1) / PARAMETERS_PER_ITEM)
+
 function expectedVariants(pathname: string): string[] {
   const extension = pathname.split('.').pop()?.toLowerCase()
   const variants = IMAGE_SIZES.map(({ suffix }) => `${suffix}:${extension === 'jpg' ? 'jpeg' : extension}`)
@@ -34,8 +38,8 @@ export default eventHandler(async (event) => {
   })
 
   try {
-    for (let offset = 0; offset < rows.length; offset += 100) {
-      const values = rows.slice(offset, offset + 100).map((row) => ({
+    for (let offset = 0; offset < rows.length; offset += SNAPSHOT_CHUNK_SIZE) {
+      const values = rows.slice(offset, offset + SNAPSHOT_CHUNK_SIZE).map((row) => ({
         jobId,
         imageId: row.id,
         expectedVariants: JSON.stringify(expectedVariants(row.pathname)),
@@ -46,6 +50,16 @@ export default eventHandler(async (event) => {
     await db.update(imageVariantBackfillJobs)
       .set({ status: rows.length ? 'pending' : 'completed', updatedAt: new Date() })
       .where(eq(imageVariantBackfillJobs.id, jobId))
+
+    if (rows.length) {
+      const firstItem = await db.select({ updatedAt: imageVariantBackfillItems.updatedAt })
+        .from(imageVariantBackfillItems)
+        .where(eq(imageVariantBackfillItems.jobId, jobId))
+        .get()
+      if (!firstItem || !(firstItem.updatedAt instanceof Date) || Number.isNaN(firstItem.updatedAt.getTime())) {
+        throw new Error('Backfill snapshot timestamps could not be read as valid dates')
+      }
+    }
   } catch (error) {
     await db.delete(imageVariantBackfillJobs).where(eq(imageVariantBackfillJobs.id, jobId))
     throw error

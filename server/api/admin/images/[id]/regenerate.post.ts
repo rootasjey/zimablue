@@ -53,13 +53,13 @@ export default eventHandler(async (event) => {
     variants = []
   }
 
-  // Try to get original blob; fallback to largest variant
+  // Only regenerate from the original so no stored derivative is overwritten
+  // while it is still being used as the source.
   const original = variants.find(v => v.size === 'original')
-  const lg = variants.find(v => v.size === 'lg')
-  const sourcePath = original?.pathname || lg?.pathname
-  if (!sourcePath) {
-    throw createError({ statusCode: 404, statusMessage: 'No source variant available to regenerate' })
+  if (!original?.pathname) {
+    throw createError({ statusCode: 404, statusMessage: 'Original image is unavailable for regeneration' })
   }
+  const sourcePath = original.pathname
 
   const sourceBlob = await blob.get(sourcePath)
   if (!sourceBlob) {
