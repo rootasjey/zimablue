@@ -14,6 +14,7 @@ export default eventHandler(async (event) => {
   const job = await db.select().from(imageVariantBackfillJobs)
     .where(eq(imageVariantBackfillJobs.id, jobId))
     .get()
+  
   if (!job || job.status === 'snapshotting') {
     throw createError({ statusCode: 404, statusMessage: 'Backfill job not found' })
   }
@@ -21,8 +22,10 @@ export default eventHandler(async (event) => {
   const items = await db.select().from(imageVariantBackfillItems)
     .where(eq(imageVariantBackfillItems.jobId, jobId))
     .all()
+  
   const liveImageRows = await db.select({ id: images.id }).from(images).all()
   const liveImageIds = new Set(liveImageRows.map(image => image.id))
+  
   const results = items.map((item) => {
     const missing = !liveImageIds.has(item.imageId)
     return {
@@ -34,12 +37,15 @@ export default eventHandler(async (event) => {
       updatedAt: item.updatedAt.toISOString(),
     }
   })
+  
   const statusCounts = { pending: 0, processing: 0, completed: 0, failed: 0 }
   for (const item of results) statusCounts[item.status]++
+  
   const hasIncompleteItems = statusCounts.pending > 0 || statusCounts.processing > 0
   const reportStatus = hasIncompleteItems
     ? job.status
     : statusCounts.failed > 0 ? 'completed_with_errors' : 'completed'
+  
   const addedImages = await db.select({ id: images.id })
     .from(images)
     .where(gt(images.id, job.maxImageId))
