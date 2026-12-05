@@ -214,6 +214,31 @@ export const passwordResetTokens = sqliteTable('password_reset_tokens', {
   expiresAtIdx: index('idx_password_reset_tokens_expires_at').on(table.expiresAt),
 }))
 
+export const imageVariantBackfillJobs = sqliteTable('image_variant_backfill_jobs', {
+  id: text('id').primaryKey(),
+  snapshotAt: integer('snapshot_at', { mode: 'timestamp' }).notNull(),
+  maxImageId: integer('max_image_id').notNull().default(0),
+  totalImages: integer('total_images').notNull(),
+  status: text('status', { enum: ['snapshotting', 'pending', 'in_progress', 'completed', 'completed_with_errors'] }).notNull().default('snapshotting'),
+  lockToken: text('lock_token'),
+  lockedUntil: integer('locked_until', { mode: 'timestamp' }),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+})
+
+export const imageVariantBackfillItems = sqliteTable('image_variant_backfill_items', {
+  jobId: text('job_id').notNull().references(() => imageVariantBackfillJobs.id, { onDelete: 'cascade' }),
+  imageId: integer('image_id').notNull(),
+  expectedVariants: text('expected_variants').notNull(),
+  status: text('status', { enum: ['pending', 'processing', 'completed', 'failed'] }).notNull().default('pending'),
+  attempts: integer('attempts').notNull().default(0),
+  lastError: text('last_error'),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+}, (table) => ({
+  pk: uniqueIndex('idx_image_variant_backfill_job_image').on(table.jobId, table.imageId),
+  statusIdx: index('idx_image_variant_backfill_job_status').on(table.jobId, table.status, table.imageId),
+}))
+
 // Export schema for Drizzle
 export const schema = {
   users,
@@ -228,4 +253,6 @@ export const schema = {
   todos,
   apiTokens,
   passwordResetTokens,
+  imageVariantBackfillJobs,
+  imageVariantBackfillItems,
 }

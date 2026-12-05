@@ -2,10 +2,11 @@ import { db } from 'hub:db'
 import { z } from 'zod'
 import { Jimp } from 'jimp'
 import type { VariantType } from '~~/shared/types/image'
-import { eq } from 'drizzle-orm'
+import { and, eq, exists, gt } from 'drizzle-orm'
 import { blob } from 'hub:blob'
-import { images } from '../../../../db/schema'
+import { imageVariantBackfillJobs, images } from '../../../../db/schema'
 import { generateImageVariants } from '../../../../utils/generateImageVariants'
+import { IMAGE_SIZES } from '../../../../utils/images'
 
 const extToMime = (ext: string): 'image/jpeg' | 'image/png' | 'image/gif' | 'image/bmp' | 'image/tiff' | 'image/x-ms-bmp' => {
   switch (ext.toLowerCase()) {
@@ -33,6 +34,42 @@ export default eventHandler(async (event) => {
     throw createError({ statusCode: 403, statusMessage: 'Admin access required' })
   }
 
+  const backfillJobId = getRequestHeader(event, 'x-image-backfill-job')
+  const backfillLockToken = getRequestHeader(event, 'x-image-backfill-lock')
+  const manifestExpectedHeader = getRequestHeader(event, 'x-image-backfill-expected')
+  if (Boolean(backfillJobId) !== Boolean(backfillLockToken)) {
+    throw createError({ statusCode: 400, statusMessage: 'Incomplete backfill ownership context' })
+  }
+  let manifestExpectedVariants: string[] | undefined
+  if (manifestExpectedHeader) {
+    if (!backfillJobId || !backfillLockToken) {
+      throw createError({ statusCode: 400, statusMessage: 'Expected variants require backfill ownership context' })
+    }
+    try {
+      const parsed = JSON.parse(manifestExpectedHeader) as unknown
+      if (!Array.isArray(parsed) || parsed.some(value => typeof value !== 'string')) throw new Error('Invalid expected variants')
+      manifestExpectedVariants = parsed as string[]
+    } catch {
+      throw createError({ statusCode: 400, statusMessage: 'Invalid expected variants header' })
+    }
+  }
+  const assertBackfillOwnership = async () => {
+    if (!backfillJobId || !backfillLockToken) return
+    const now = new Date()
+    const owner = await db.select({ id: imageVariantBackfillJobs.id })
+      .from(imageVariantBackfillJobs)
+      .where(and(
+        eq(imageVariantBackfillJobs.id, backfillJobId),
+        eq(imageVariantBackfillJobs.lockToken, backfillLockToken),
+        gt(imageVariantBackfillJobs.lockedUntil, now),
+      ))
+      .get()
+    if (!owner) {
+      throw createError({ statusCode: 409, statusMessage: 'Backfill job lease was lost' })
+    }
+  }
+  await assertBackfillOwnership()
+
   const { id } = await getValidatedRouterParams(event, z.object({ id: z.string().min(1) }).parse)
 
   // Fetch image row
@@ -53,13 +90,13 @@ export default eventHandler(async (event) => {
     variants = []
   }
 
-  // Try to get original blob; fallback to largest variant
+  // Only regenerate from the original so no stored derivative is overwritten
+  // while it is still being used as the source.
   const original = variants.find(v => v.size === 'original')
-  const lg = variants.find(v => v.size === 'lg')
-  const sourcePath = original?.pathname || lg?.pathname
-  if (!sourcePath) {
-    throw createError({ statusCode: 404, statusMessage: 'No source variant available to regenerate' })
+  if (!original?.pathname) {
+    throw createError({ statusCode: 404, statusMessage: 'Original image is unavailable for regeneration' })
   }
+  const sourcePath = original.pathname
 
   const sourceBlob = await blob.get(sourcePath)
   if (!sourceBlob) {
@@ -72,33 +109,70 @@ export default eventHandler(async (event) => {
   const ext = sourcePath.split('.').pop() || 'jpg'
   const mime = extToMime(ext)
 
-  // Re-upload original to the same path to refresh metadata
-  const originalBuffer = await image.getBuffer(mime)
-  const originalArray = new Uint8Array(originalBuffer)
-  await blob.put((original?.pathname) || sourcePath, new Blob([originalArray], { type: mime }), { addRandomSuffix: false })
-
-  // Regenerate every derivative, preserving stored paths when available.
+  // Regenerate derivatives without re-encoding or overwriting the source blob.
   const originalPath = original?.pathname || sourcePath
   const pathForPrefix = originalPath
   const prefix = pathForPrefix.substring(0, pathForPrefix.lastIndexOf('/'))
+  const variantOutputPrefix = backfillJobId && backfillLockToken
+    ? `${prefix}/_backfill/${backfillJobId}/${backfillLockToken}`
+    : prefix
   const newVariants: VariantType[] = await generateImageVariants({
     image,
-    imagePrefix: prefix,
+    imagePrefix: variantOutputPrefix,
     originalPath,
     extension: ext,
     mimeType: mime,
     existingVariants: variants,
+    beforeWrite: assertBackfillOwnership,
+    ignoreExistingPaths: Boolean(backfillJobId),
   })
 
+  const extension = ext.toLowerCase()
+  const standardFormat = extension === 'jpg' ? 'jpeg' : extension
+  const expectedVariants = [
+    ...IMAGE_SIZES.map(({ suffix }) => `${suffix}:${standardFormat}`),
+    ...(mime === 'image/gif' ? [] : ['xs:avif', 'sm:avif', 'md:avif', 'lg:avif']),
+    ...(manifestExpectedVariants ?? []),
+  ]
+  const actualVariants = new Set(newVariants.map((variant) => {
+    const variantExtension = variant.pathname.split('.').pop()?.toLowerCase()
+    const format = variant.format ?? (variantExtension === 'jpg' ? 'jpeg' : variantExtension)
+    return `${variant.size}:${format}`
+  }))
+  const missingVariants = [...new Set(expectedVariants)].filter(key => !actualVariants.has(key))
+  if (missingVariants.length) {
+    throw createError({
+      statusCode: 502,
+      statusMessage: `Regeneration did not produce expected variants: ${missingVariants.join(', ')}`,
+    })
+  }
+
   // Update DB
+  await assertBackfillOwnership()
+  const updateCondition = backfillJobId && backfillLockToken
+    ? and(
+        eq(images.id, Number(id)),
+        eq(images.variants, imageRow.variants ?? '[]'),
+        exists(db.select({ id: imageVariantBackfillJobs.id })
+          .from(imageVariantBackfillJobs)
+          .where(and(
+            eq(imageVariantBackfillJobs.id, backfillJobId),
+            eq(imageVariantBackfillJobs.lockToken, backfillLockToken),
+            gt(imageVariantBackfillJobs.lockedUntil, new Date()),
+          ))),
+      )
+    : eq(images.id, Number(id))
   const updated = await db.update(images)
     .set({
       variants: JSON.stringify(newVariants),
       updatedAt: new Date()
     })
-    .where(eq(images.id, Number(id)))
+    .where(updateCondition)
     .returning()
     .get()
+  if (!updated) {
+    throw createError({ statusCode: 409, statusMessage: 'Image changed or backfill lease was lost before publishing variants' })
+  }
 
   return { success: true, data: updated }
 })
