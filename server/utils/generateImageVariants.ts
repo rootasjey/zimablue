@@ -48,9 +48,11 @@ export async function generateImageVariants(options: {
   for (const size of IMAGE_SIZES) {
     const resized = image.clone().resize({ w: size.width })
     const existing = existingVariants.find(v => v.size === size.suffix && v.format !== 'avif')
+    
     const variantPath = !ignoreExistingPaths && existing?.pathname
       ? existing.pathname
       : `${imagePrefix}/${size.suffix}.${extension}`
+    
     const buffer = mimeType === 'image/jpeg'
       ? await resized.getBuffer('image/jpeg', { quality: JPEG_VARIANT_QUALITY })
       : await resized.getBuffer(mimeType as Parameters<typeof resized.getBuffer>[0])
@@ -59,6 +61,7 @@ export async function generateImageVariants(options: {
     const response = await blob.put(variantPath, new Blob([new Uint8Array(buffer)], { type: mimeType }), {
       addRandomSuffix: false,
     })
+    
     variants.push({
       size: size.suffix,
       width: resized.width,
@@ -71,13 +74,17 @@ export async function generateImageVariants(options: {
     try {
       const avifBuffer = await encodeAvifVariant(resized)
       const existingAvif = existingVariants.find(v => v.size === size.suffix && v.format === 'avif')
+      
       const avifPath = !ignoreExistingPaths && existingAvif?.pathname
         ? existingAvif.pathname
         : `${imagePrefix}/${size.suffix}.avif`
+      
       await beforeWrite?.()
+      
       const avifResponse = await blob.put(avifPath, new Blob([avifBuffer], { type: 'image/avif' }), {
         addRandomSuffix: false,
       })
+      
       variants.push({
         size: size.suffix,
         width: resized.width,
