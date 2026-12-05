@@ -151,6 +151,7 @@ export default eventHandler(async (event) => {
         ))
         .returning({ imageId: imageVariantBackfillItems.imageId })
         .get()
+
       if (!claimed) continue
 
       try {
