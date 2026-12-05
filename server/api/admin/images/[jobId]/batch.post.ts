@@ -14,6 +14,7 @@ function errorMessage(error: unknown): string {
       return data.statusMessage
     }
   }
+  
   return error instanceof Error ? error.message : String(error)
 }
 
@@ -25,11 +26,14 @@ export default eventHandler(async (event) => {
 
   const jobId = getRouterParam(event, 'jobId')
   if (!jobId) throw createError({ statusCode: 400, statusMessage: 'Job ID is required' })
+  
   const targetJobId = jobId
   const body = await readBody<{ limit?: number, retryFailed?: boolean }>(event)
+  
   const limit = Number.isInteger(body?.limit)
     ? Math.max(1, Math.min(body.limit!, MAX_BATCH_SIZE))
     : DEFAULT_BATCH_SIZE
+  
   const retryFailed = body?.retryFailed === true
   const now = new Date()
   const lockToken = crypto.randomUUID()
@@ -47,6 +51,7 @@ export default eventHandler(async (event) => {
     ))
     .returning({ id: imageVariantBackfillJobs.id })
     .get()
+  
   if (!job) {
     throw createError({ statusCode: 409, statusMessage: 'Job is missing or another batch is running' })
   }
@@ -62,6 +67,7 @@ export default eventHandler(async (event) => {
       ))
       .returning({ id: imageVariantBackfillJobs.id })
       .get()
+    
     if (!renewed) {
       throw createError({ statusCode: 409, statusMessage: 'Backfill job lease was lost' })
     }
@@ -87,11 +93,13 @@ export default eventHandler(async (event) => {
       const result = await operation(controller.signal)
       clearInterval(timer)
       await renewalTask
+      
       if (leaseError) throw leaseError
       return result
     } catch (error) {
       clearInterval(timer)
       await renewalTask
+      
       if (leaseError) throw leaseError
       throw error
     }
@@ -107,6 +115,7 @@ export default eventHandler(async (event) => {
         eq(imageVariantBackfillItems.jobId, jobId),
         eq(imageVariantBackfillItems.status, 'processing'),
       ))
+    
     if (retryFailed) {
       await db.update(imageVariantBackfillItems)
         .set({ status: 'pending', updatedAt: now })
@@ -126,6 +135,7 @@ export default eventHandler(async (event) => {
       .all()
 
     const results: Array<{ imageId: number, status: 'completed' | 'failed', error?: string }> = []
+    
     for (const item of batch) {
       await renewLease()
       const claimed = await db.update(imageVariantBackfillItems)
@@ -157,18 +167,24 @@ export default eventHandler(async (event) => {
               },
             },
           ))
+        
         await renewLease()
+        
         type GeneratedVariant = { size: string, format?: string, pathname?: string }
+        
         const variants = typeof response.data?.variants === 'string'
           ? JSON.parse(response.data.variants) as GeneratedVariant[]
           : response.data?.variants as GeneratedVariant[] | undefined
+        
         const actual = new Set((variants ?? []).map((variant) => {
           const extension = variant.pathname?.split('.').pop()?.toLowerCase()
           const format = variant.format ?? (extension === 'jpg' ? 'jpeg' : extension)
           return `${variant.size}:${format ?? 'jpeg'}`
         }))
+        
         const expected = JSON.parse(item.expectedVariants) as string[]
         const missing = expected.filter(variant => !actual.has(variant))
+        
         if (!response.success || missing.length) {
           throw new Error(missing.length ? `Expected variants missing: ${missing.join(', ')}` : 'Regeneration failed')
         }
@@ -182,6 +198,7 @@ export default eventHandler(async (event) => {
           ))
           .returning({ imageId: imageVariantBackfillItems.imageId })
           .get()
+        
         if (!completed) throw createError({ statusCode: 409, statusMessage: 'Backfill item is no longer owned by this batch' })
         results.push({ imageId: item.imageId, status: 'completed' })
       } catch (error) {
@@ -196,20 +213,25 @@ export default eventHandler(async (event) => {
           ))
           .returning({ imageId: imageVariantBackfillItems.imageId })
           .get()
+        
         if (!failed) throw createError({ statusCode: 409, statusMessage: 'Backfill item is no longer owned by this batch' })
         results.push({ imageId: item.imageId, status: 'failed', error: message })
       }
     }
 
     await renewLease()
+    
     let remaining = await db.select({ imageId: imageVariantBackfillItems.imageId, status: imageVariantBackfillItems.status })
       .from(imageVariantBackfillItems)
       .where(eq(imageVariantBackfillItems.jobId, jobId))
       .all()
+    
     const hasMoreWork = remaining.some(item => item.status === 'pending' || item.status === 'processing')
+    
     if (!hasMoreWork) {
       const currentImages = await db.select({ id: images.id }).from(images).all()
       const currentImageIds = new Set(currentImages.map(image => image.id))
+    
       for (const item of remaining) {
         if (!currentImageIds.has(item.imageId) && item.status !== 'failed') {
           await db.update(imageVariantBackfillItems)
@@ -221,17 +243,22 @@ export default eventHandler(async (event) => {
             ))
         }
       }
+      
       remaining = await db.select({ imageId: imageVariantBackfillItems.imageId, status: imageVariantBackfillItems.status })
         .from(imageVariantBackfillItems)
         .where(eq(imageVariantBackfillItems.jobId, jobId))
         .all()
     }
+    
     const statusCounts = { pending: 0, processing: 0, completed: 0, failed: 0 }
+    
     for (const item of remaining) statusCounts[item.status]++
     const hasPending = statusCounts.pending > 0 || statusCounts.processing > 0
+    
     const jobStatus = hasPending
       ? 'pending'
       : statusCounts.failed > 0 ? 'completed_with_errors' : 'completed'
+    
     const released = await db.update(imageVariantBackfillJobs)
       .set({
         status: jobStatus,
@@ -245,6 +272,7 @@ export default eventHandler(async (event) => {
       ))
       .returning({ id: imageVariantBackfillJobs.id })
       .get()
+    
     if (!released) throw createError({ statusCode: 409, statusMessage: 'Backfill job lease was lost before release' })
 
     return { success: true, jobId, batchSize: batch.length, results, hasMore: hasPending, jobStatus, statusCounts }
@@ -255,6 +283,7 @@ export default eventHandler(async (event) => {
         eq(imageVariantBackfillJobs.id, jobId),
         eq(imageVariantBackfillJobs.lockToken, lockToken),
       ))
+
     throw error
   }
 })
