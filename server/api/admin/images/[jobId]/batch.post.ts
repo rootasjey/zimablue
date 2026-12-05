@@ -7,6 +7,8 @@ const MAX_BATCH_SIZE = 20
 const LOCK_DURATION_MS = 15 * 60 * 1000
 const LOCK_RENEW_INTERVAL_MS = 60 * 1000
 
+type GeneratedVariant = { size: string, format?: string, pathname?: string }
+
 function errorMessage(error: unknown): string {
   if (error && typeof error === 'object' && 'data' in error) {
     const data = error.data
@@ -170,8 +172,6 @@ export default eventHandler(async (event) => {
           ))
         
         await renewLease()
-        
-        type GeneratedVariant = { size: string, format?: string, pathname?: string }
         
         const variants = typeof response.data?.variants === 'string'
           ? JSON.parse(response.data.variants) as GeneratedVariant[]
