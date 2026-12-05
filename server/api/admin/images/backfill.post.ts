@@ -21,9 +21,11 @@ function expectedVariants(originalPath?: string): string[] {
   if (!originalPath) return []
   const extension = originalPath.split('.').pop()?.toLowerCase()
   const variants = IMAGE_SIZES.map(({ suffix }) => `${suffix}:${extension === 'jpg' ? 'jpeg' : extension}`)
+  
   if (extension !== 'gif') {
     for (const size of ['xs', 'sm', 'md', 'lg']) variants.push(`${size}:avif`)
   }
+  
   return variants
 }
 
@@ -38,6 +40,7 @@ export default eventHandler(async (event) => {
     .from(images)
     .orderBy(asc(images.id))
     .all()
+  
   const jobId = crypto.randomUUID()
 
   await db.insert(imageVariantBackfillJobs).values({
@@ -55,6 +58,7 @@ export default eventHandler(async (event) => {
         imageId: row.id,
         expectedVariants: JSON.stringify(expectedVariants(getOriginalPath(row.variants))),
       }))
+      
       if (values.length) await db.insert(imageVariantBackfillItems).values(values)
     }
 
@@ -67,6 +71,7 @@ export default eventHandler(async (event) => {
         .from(imageVariantBackfillItems)
         .where(eq(imageVariantBackfillItems.jobId, jobId))
         .get()
+      
       if (!firstItem || !(firstItem.updatedAt instanceof Date) || Number.isNaN(firstItem.updatedAt.getTime())) {
         throw new Error('Backfill snapshot timestamps could not be read as valid dates')
       }
