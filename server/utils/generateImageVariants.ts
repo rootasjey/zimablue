@@ -1,7 +1,7 @@
 import type { VariantType } from '~~/shared/types/image'
 import { blob } from 'hub:blob'
 import { IMAGE_SIZES, JPEG_VARIANT_QUALITY } from './images'
-import { encodeAvifWithImagesBinding, type CloudflareImagesBinding } from './cloudflareImages'
+import { CloudflareImagesError, encodeAvifWithImagesBinding, type CloudflareImagesBinding } from './cloudflareImages'
 
 const AVIF_SIZES = new Set(['xs', 'sm', 'md', 'lg'])
 const MAX_AVIF_SOURCE_BYTES = 20 * 1024 * 1024
@@ -55,7 +55,7 @@ export async function generateImageVariants(options: {
       : undefined
 
   if (avifUnavailableReason && avifFailureMode === 'throw' && mimeType !== 'image/gif') {
-    throw new Error(avifUnavailableReason)
+    throw new CloudflareImagesError(avifUnavailableReason)
   }
   if (avifUnavailableReason && mimeType !== 'image/gif') {
     console.warn(avifUnavailableReason)
@@ -115,7 +115,10 @@ export async function generateImageVariants(options: {
           format: 'avif',
         })
       } catch (error) {
-        if (avifFailureMode === 'throw') throw error
+        if (avifFailureMode === 'throw') {
+          if (error instanceof CloudflareImagesError) throw error
+          throw new CloudflareImagesError('Cloudflare Images transformation failed')
+        }
         console.warn(`AVIF ${size.suffix} generation failed; keeping the standard image variant`, error)
         avifGenerationFailed = true
       }

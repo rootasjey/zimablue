@@ -13,6 +13,13 @@ interface CloudflareImageTransformer {
 
 const AVIF_QUALITY = 75
 
+export class CloudflareImagesError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'CloudflareImagesError'
+  }
+}
+
 export function getCloudflareImagesBinding(event: H3Event): CloudflareImagesBinding | undefined {
   const context = event.context as typeof event.context & {
     cloudflare?: { env?: { IMAGES?: CloudflareImagesBinding } }
@@ -33,7 +40,7 @@ export async function encodeAvifWithImagesBinding(
   const response = output.response()
 
   if (!response.ok) {
-    throw new Error(`Cloudflare Images AVIF transformation failed with HTTP ${response.status}`)
+    throw new CloudflareImagesError(`Cloudflare Images transformation failed (HTTP ${response.status})`)
   }
 
   return response.arrayBuffer()

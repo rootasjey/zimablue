@@ -6,7 +6,7 @@ import { and, eq, exists, gt } from 'drizzle-orm'
 import { blob } from 'hub:blob'
 import { imageVariantBackfillJobs, images } from '../../../../db/schema'
 import { generateImageVariants } from '../../../../utils/generateImageVariants'
-import { getCloudflareImagesBinding } from '../../../../utils/cloudflareImages'
+import { CloudflareImagesError, getCloudflareImagesBinding } from '../../../../utils/cloudflareImages'
 import { IMAGE_SIZES } from '../../../../utils/images'
 
 const extToMime = (ext: string): 'image/jpeg' | 'image/png' | 'image/gif' | 'image/bmp' | 'image/tiff' | 'image/x-ms-bmp' => {
@@ -117,19 +117,27 @@ export default eventHandler(async (event) => {
   const variantOutputPrefix = backfillJobId && backfillLockToken
     ? `${prefix}/_backfill/${backfillJobId}/${backfillLockToken}`
     : `${prefix}/_regenerate/${crypto.randomUUID()}`
-  const newVariants: VariantType[] = await generateImageVariants({
-    image,
-    sourceBytes: buffer,
-    imagePrefix: variantOutputPrefix,
-    originalPath,
-    extension: ext,
-    mimeType: mime,
-    imagesBinding: getCloudflareImagesBinding(event),
-    avifFailureMode: 'throw',
-    existingVariants: variants,
-    beforeWrite: assertBackfillOwnership,
-    ignoreExistingPaths: true,
-  })
+  let newVariants: VariantType[]
+  try {
+    newVariants = await generateImageVariants({
+      image,
+      sourceBytes: buffer,
+      imagePrefix: variantOutputPrefix,
+      originalPath,
+      extension: ext,
+      mimeType: mime,
+      imagesBinding: getCloudflareImagesBinding(event),
+      avifFailureMode: 'throw',
+      existingVariants: variants,
+      beforeWrite: assertBackfillOwnership,
+      ignoreExistingPaths: true,
+    })
+  } catch (error) {
+    if (error instanceof CloudflareImagesError) {
+      throw createError({ statusCode: 502, statusMessage: error.message })
+    }
+    throw error
+  }
 
   const cleanupNewVariants = async () => {
     const sourcePath = new Set([originalPath])

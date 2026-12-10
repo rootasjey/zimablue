@@ -32,6 +32,6 @@ describe('encodeAvifWithImagesBinding', () => {
     const binding = { input: vi.fn().mockReturnValue(transformer) }
 
     await expect(encodeAvifWithImagesBinding(binding, Uint8Array.from([1]), 320))
-      .rejects.toThrow('Cloudflare Images AVIF transformation failed with HTTP 503')
+      .rejects.toThrow('Cloudflare Images transformation failed (HTTP 503)')
   })
 })

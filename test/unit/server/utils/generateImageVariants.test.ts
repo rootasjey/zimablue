@@ -74,7 +74,7 @@ describe('generateImageVariants AVIF failure handling', () => {
       imagesBinding: binding,
       avifFailureMode: 'throw',
       ignoreExistingPaths: true,
-    })).rejects.toThrow('Cloudflare Images AVIF transformation failed with HTTP 429')
+    })).rejects.toThrow('Cloudflare Images transformation failed (HTTP 429)')
 
     expect(mockBlob.put).toHaveBeenCalledTimes(2)
     expect(mockBlob.del).toHaveBeenCalledTimes(2)
