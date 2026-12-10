@@ -7,6 +7,7 @@ import { generateUniquePathname } from '../../utils/generateUniquePathname'
 import { blob } from 'hub:blob'
 import { images } from '../../../../db/schema'
 import { generateImageVariants } from '../../../../utils/generateImageVariants'
+import { getCloudflareImagesBinding } from '../../../../utils/cloudflareImages'
 
 export default eventHandler(async (event) => {
   const session = await requireUserSession(event)
@@ -60,24 +61,15 @@ export default eventHandler(async (event) => {
   }
 
   let oldVariants: VariantType[] = []
-  try { // Delete old blob files
+  try {
     oldVariants = typeof existingImage.variants === 'string' ? JSON.parse(existingImage.variants) : existingImage.variants
-    for (const variant of oldVariants) {
-      if (variant.pathname) {
-        await blob.del(variant.pathname)
-      }
-    }
   } catch (error) {
-    console.error('Error deleting old image files:', error)
-    // Continue with replacement even if deletion fails
+    console.error('Error parsing existing image variants:', error)
   }
 
-  // Create a unique ID for the image folder (reuse existing prefix if possible)
-    const extension = type.split('/')[1] || 'jpg'
-    const baseName = fileName.substring(0, fileName.lastIndexOf('.'))
-    const imagePrefix = existingImage.pathname && existingImage.pathname.includes('/')
-    ? existingImage.pathname
-    : await generateUniquePathname(baseName, extension || 'jpg')
+  const extension = type.split('/')[1] || 'jpg'
+  const baseName = fileName.substring(0, fileName.lastIndexOf('.'))
+  const imagePrefix = await generateUniquePathname(baseName, extension)
 
   // Process the original image with Jimp
   const originalImage = await Jimp.fromBuffer(file)
@@ -90,24 +82,47 @@ export default eventHandler(async (event) => {
     addRandomSuffix: false,
   })
 
-  const generatedVariants = await generateImageVariants({
-    image: originalImage,
-    imagePrefix,
-    originalPath: originalResponse.pathname,
-    extension,
-    mimeType: type,
-  })
-
-  // Update database entry with new variants
-  const updateResponse = await db.update(images)
-    .set({
-      pathname: imagePrefix,
-      variants: JSON.stringify(generatedVariants),
-      updatedAt: new Date()
+  let generatedVariants: VariantType[] = []
+  let updateResponse
+  try {
+    generatedVariants = await generateImageVariants({
+      image: originalImage,
+      sourceBytes: file,
+      imagePrefix,
+      originalPath: originalResponse.pathname,
+      extension,
+      mimeType: type,
+      imagesBinding: getCloudflareImagesBinding(event),
     })
-    .where(eq(images.id, Number(id)))
-    .returning()
-    .get()
+
+    // Publish the replacement only after its standard variants are ready.
+    updateResponse = await db.update(images)
+      .set({
+        pathname: imagePrefix,
+        variants: JSON.stringify(generatedVariants),
+        updatedAt: new Date()
+      })
+      .where(eq(images.id, Number(id)))
+      .returning()
+      .get()
+
+    if (!updateResponse) {
+      throw createError({ statusCode: 409, message: 'Image changed before replacement could be published' })
+    }
+  } catch (error) {
+    await Promise.all([...new Set([originalResponse.pathname, ...generatedVariants.map(variant => variant.pathname)])]
+      .map(path => blob.del(path).catch((cleanupError) => {
+        console.warn(`Failed to clean up replacement file ${path} after publishing failed:`, cleanupError)
+      })))
+    throw error
+  }
+
+  for (const variant of oldVariants) {
+    if (!variant.pathname) continue
+    await blob.del(variant.pathname).catch((error) => {
+      console.warn(`Failed to delete replaced image variant ${variant.pathname}:`, error)
+    })
+  }
 
   return {
     success: true,

@@ -6,6 +6,7 @@ import { and, eq, exists, gt } from 'drizzle-orm'
 import { blob } from 'hub:blob'
 import { imageVariantBackfillJobs, images } from '../../../../db/schema'
 import { generateImageVariants } from '../../../../utils/generateImageVariants'
+import { getCloudflareImagesBinding } from '../../../../utils/cloudflareImages'
 import { IMAGE_SIZES } from '../../../../utils/images'
 
 const extToMime = (ext: string): 'image/jpeg' | 'image/png' | 'image/gif' | 'image/bmp' | 'image/tiff' | 'image/x-ms-bmp' => {
@@ -115,64 +116,89 @@ export default eventHandler(async (event) => {
   const prefix = pathForPrefix.substring(0, pathForPrefix.lastIndexOf('/'))
   const variantOutputPrefix = backfillJobId && backfillLockToken
     ? `${prefix}/_backfill/${backfillJobId}/${backfillLockToken}`
-    : prefix
+    : `${prefix}/_regenerate/${crypto.randomUUID()}`
   const newVariants: VariantType[] = await generateImageVariants({
     image,
+    sourceBytes: buffer,
     imagePrefix: variantOutputPrefix,
     originalPath,
     extension: ext,
     mimeType: mime,
+    imagesBinding: getCloudflareImagesBinding(event),
+    avifFailureMode: 'throw',
     existingVariants: variants,
     beforeWrite: assertBackfillOwnership,
-    ignoreExistingPaths: Boolean(backfillJobId),
+    ignoreExistingPaths: true,
   })
 
-  const extension = ext.toLowerCase()
-  const standardFormat = extension === 'jpg' ? 'jpeg' : extension
-  const expectedVariants = [
-    ...IMAGE_SIZES.map(({ suffix }) => `${suffix}:${standardFormat}`),
-    ...(mime === 'image/gif' ? [] : ['xs:avif', 'sm:avif', 'md:avif', 'lg:avif']),
-    ...(manifestExpectedVariants ?? []),
-  ]
-  const actualVariants = new Set(newVariants.map((variant) => {
-    const variantExtension = variant.pathname.split('.').pop()?.toLowerCase()
-    const format = variant.format ?? (variantExtension === 'jpg' ? 'jpeg' : variantExtension)
-    return `${variant.size}:${format}`
-  }))
-  const missingVariants = [...new Set(expectedVariants)].filter(key => !actualVariants.has(key))
-  if (missingVariants.length) {
-    throw createError({
-      statusCode: 502,
-      statusMessage: `Regeneration did not produce expected variants: ${missingVariants.join(', ')}`,
-    })
+  const cleanupNewVariants = async () => {
+    const sourcePath = new Set([originalPath])
+    await Promise.all(newVariants
+      .filter(variant => !sourcePath.has(variant.pathname))
+      .map(variant => blob.del(variant.pathname).catch((error) => {
+        console.warn(`Failed to clean up unpublished image variant ${variant.pathname}:`, error)
+      })))
   }
 
-  // Update DB
-  await assertBackfillOwnership()
-  const updateCondition = backfillJobId && backfillLockToken
-    ? and(
-        eq(images.id, Number(id)),
-        eq(images.variants, imageRow.variants ?? '[]'),
-        exists(db.select({ id: imageVariantBackfillJobs.id })
-          .from(imageVariantBackfillJobs)
-          .where(and(
-            eq(imageVariantBackfillJobs.id, backfillJobId),
-            eq(imageVariantBackfillJobs.lockToken, backfillLockToken),
-            gt(imageVariantBackfillJobs.lockedUntil, new Date()),
-          ))),
-      )
-    : eq(images.id, Number(id))
-  const updated = await db.update(images)
-    .set({
-      variants: JSON.stringify(newVariants),
-      updatedAt: new Date()
-    })
-    .where(updateCondition)
-    .returning()
-    .get()
-  if (!updated) {
-    throw createError({ statusCode: 409, statusMessage: 'Image changed or backfill lease was lost before publishing variants' })
+  let updated
+  try {
+    const extension = ext.toLowerCase()
+    const standardFormat = extension === 'jpg' ? 'jpeg' : extension
+    const expectedVariants = [
+      ...IMAGE_SIZES.map(({ suffix }) => `${suffix}:${standardFormat}`),
+      ...(mime === 'image/gif' ? [] : ['xs:avif', 'sm:avif', 'md:avif', 'lg:avif']),
+      ...(manifestExpectedVariants ?? []),
+    ]
+    const actualVariants = new Set(newVariants.map((variant) => {
+      const variantExtension = variant.pathname.split('.').pop()?.toLowerCase()
+      const format = variant.format ?? (variantExtension === 'jpg' ? 'jpeg' : variantExtension)
+      return `${variant.size}:${format}`
+    }))
+    const missingVariants = [...new Set(expectedVariants)].filter(key => !actualVariants.has(key))
+    if (missingVariants.length) {
+      throw createError({
+        statusCode: 502,
+        statusMessage: `Regeneration did not produce expected variants: ${missingVariants.join(', ')}`,
+      })
+    }
+
+    // Publish only the complete new set, while preserving the previous blobs.
+    await assertBackfillOwnership()
+    const updateCondition = backfillJobId && backfillLockToken
+      ? and(
+          eq(images.id, Number(id)),
+          eq(images.variants, imageRow.variants ?? '[]'),
+          exists(db.select({ id: imageVariantBackfillJobs.id })
+            .from(imageVariantBackfillJobs)
+            .where(and(
+              eq(imageVariantBackfillJobs.id, backfillJobId),
+              eq(imageVariantBackfillJobs.lockToken, backfillLockToken),
+              gt(imageVariantBackfillJobs.lockedUntil, new Date()),
+            ))),
+        )
+      : and(eq(images.id, Number(id)), eq(images.variants, imageRow.variants ?? '[]'))
+    updated = await db.update(images)
+      .set({
+        variants: JSON.stringify(newVariants),
+        updatedAt: new Date()
+      })
+      .where(updateCondition)
+      .returning()
+      .get()
+    if (!updated) {
+      throw createError({ statusCode: 409, statusMessage: 'Image changed or backfill lease was lost before publishing variants' })
+    }
+  } catch (error) {
+    await cleanupNewVariants()
+    throw error
   }
+
+  const publishedPaths = new Set(newVariants.map(variant => variant.pathname))
+  await Promise.all(variants
+    .filter(variant => variant.size !== 'original' && variant.pathname && !publishedPaths.has(variant.pathname))
+    .map(variant => blob.del(variant.pathname).catch((error) => {
+      console.warn(`Failed to delete superseded image variant ${variant.pathname}:`, error)
+    })))
 
   return { success: true, data: updated }
 })
