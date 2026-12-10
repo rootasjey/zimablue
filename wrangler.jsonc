@@ -3,12 +3,19 @@
   "name": "zimablue",
   "main": "./.output/server/index.mjs",
   "compatibility_date": "2025-12-31",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "no_nodejs_compat_v2"
+  ],
   "assets": {
     "directory": "./.output/public/",
     "binding": "ASSETS"
   },
   "observability": {
     "enabled": true
+  },
+  "images": {
+    "binding": "IMAGES"
   },
   "r2_buckets": [
     {
@@ -58,5 +65,50 @@
       "zone_name": "zimablue.cc",
       "custom_domain": true
     }
-  ]
+  ],
+  "env": {
+    "preview": {
+      "name": "zimablue-cart54-preview",
+      "workers_dev": true,
+      "routes": [],
+      "triggers": {
+        "crons": []
+      },
+      "images": {
+        "binding": "IMAGES"
+      },
+      "r2_buckets": [
+        {
+          "binding": "BLOB",
+          "bucket_name": "zimablue-cart54-preview"
+        }
+      ],
+      "kv_namespaces": [
+        {
+          "binding": "CACHE",
+          "id": "8cdf907d87094aee9e0b05216970f067"
+        },
+        {
+          "binding": "KV",
+          "id": "eb1e43945af74078a5a911bb428718f3"
+        }
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "zimablue-cart54-preview",
+          "database_id": "b9a92d9f-d6db-43d8-a1da-534a909dacd5",
+          "migrations_dir": "server/db/migrations"
+        }
+      ],
+      "vars": {
+        "NUXT_AUTH_ORIGIN": "https://zimablue-cart54-preview.jerem-dev.workers.dev",
+        "NUXT_AUTH_URL": "https://zimablue-cart54-preview.jerem-dev.workers.dev",
+        "NUXT_PUBLIC_SITE_URL": "https://zimablue-cart54-preview.jerem-dev.workers.dev",
+        "NUXT_EMAIL_FROM": "no-reply@zimablue-preview.invalid",
+        "NUXT_EMAIL_FROM_NAME": "Zima Blue Preview",
+        "NUXT_CONTACT_EMAIL": ""
+      }
+    }
+  }
 }

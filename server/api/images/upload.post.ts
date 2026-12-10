@@ -5,8 +5,10 @@ import { generateUniqueSlug } from './utils/generateUniqueSlug'
 import { eq } from 'drizzle-orm'
 import { blob } from 'hub:blob'
 import { images } from '../../db/schema'
+import type { VariantType } from '~~/shared/types/image'
 import { isAllowedImageType, getFileExtension, getBaseName } from '../../utils/contact'
 import { generateImageVariants } from '../../utils/generateImageVariants'
+import { getCloudflareImagesBinding } from '../../utils/cloudflareImages'
 
 export default eventHandler(async (event) => {
   const session = await requireUserSession(event)
@@ -62,32 +64,53 @@ export default eventHandler(async (event) => {
     addRandomSuffix: false,
   })
 
-  const generatedVariants = await generateImageVariants({
-    image: originalImage,
-    imagePrefix,
-    originalPath: originalResponse.pathname,
-    extension,
-    mimeType: type,
-  })
+  let generatedVariants: VariantType[]
+  try {
+    generatedVariants = await generateImageVariants({
+      image: originalImage,
+      sourceBytes: file,
+      imagePrefix,
+      originalPath: originalResponse.pathname,
+      extension,
+      mimeType: type,
+      imagesBinding: getCloudflareImagesBinding(event),
+    })
+  } catch (error) {
+    await blob.del(originalResponse.pathname).catch((cleanupError) => {
+      console.warn('Failed to clean up uploaded original after variant generation failed:', cleanupError)
+    })
+    throw error
+  }
 
   const slug = await generateUniqueSlug(fileName)
 
   // Store the image metadata in the database
-  const insertResponse = await db.insert(images).values({
-    name: fileName,
-    pathname: imagePrefix,
-    x: Number(x),
-    y: Number(y),
-    w: Number(w),
-    h: Number(h),
-    slug: slug,
-    userId: userId,
-    variants: JSON.stringify(generatedVariants),
-    aspectGroupId: aspectGroupId ? Number(aspectGroupId) : undefined,
-    aspectLabel: aspectLabel ?? '',
-  }).returning({ id: images.id })
+  let insertResponse
+  try {
+    insertResponse = await db.insert(images).values({
+      name: fileName,
+      pathname: imagePrefix,
+      x: Number(x),
+      y: Number(y),
+      w: Number(w),
+      h: Number(h),
+      slug: slug,
+      userId: userId,
+      variants: JSON.stringify(generatedVariants),
+      aspectGroupId: aspectGroupId ? Number(aspectGroupId) : undefined,
+      aspectLabel: aspectLabel ?? '',
+    }).returning({ id: images.id })
+  } catch (error) {
+    await Promise.all(generatedVariants.map(variant => blob.del(variant.pathname).catch((cleanupError) => {
+      console.warn(`Failed to clean up uploaded variant ${variant.pathname} after database insert failed:`, cleanupError)
+    })))
+    throw error
+  }
 
   if (!insertResponse || insertResponse.length === 0 || !insertResponse[0]?.id) {
+    await Promise.all(generatedVariants.map(variant => blob.del(variant.pathname).catch((cleanupError) => {
+      console.warn(`Failed to clean up uploaded variant ${variant.pathname} after database insert failed:`, cleanupError)
+    })))
     throw createError({ statusCode: 500, message: 'Failed to create image record' })
   }
 

@@ -157,7 +157,7 @@ export default eventHandler(async (event) => {
       if (!claimed) continue
 
       try {
-        const response = await withLeaseHeartbeat(signal => $fetch<{ success: boolean, data?: { variants?: string | unknown[] } }>(
+        const response = await withLeaseHeartbeat(signal => event.$fetch<{ success: boolean, data?: { variants?: string | unknown[] } }>(
             `/api/admin/images/${item.imageId}/regenerate`,
             {
               method: 'POST',
