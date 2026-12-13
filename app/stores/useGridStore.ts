@@ -285,7 +285,7 @@ export const useGridStore = defineStore('grid', () => {
         })
         onProgress?.(fileId, 95)
 
-        const res = response as { success: boolean; data: any }
+        const res = response as unknown as { success: boolean; data: any; avifStatus?: string }
         if (!res.success) {
           throw new Error('Upload failed')
         }

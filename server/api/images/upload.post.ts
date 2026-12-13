@@ -9,6 +9,7 @@ import type { VariantType } from '~~/shared/types/image'
 import { isAllowedImageType, getFileExtension, getBaseName } from '../../utils/contact'
 import { generateImageVariants } from '../../utils/generateImageVariants'
 import { getCloudflareImagesBinding } from '../../utils/cloudflareImages'
+import { getAvifGenerationStatus } from '~~/shared/utils/avifStatus'
 
 export default eventHandler(async (event) => {
   const session = await requireUserSession(event)
@@ -124,5 +125,6 @@ export default eventHandler(async (event) => {
   return {
     success: true,
     data: selectResponse as any,
+    avifStatus: getAvifGenerationStatus(type, generatedVariants),
   }
 })

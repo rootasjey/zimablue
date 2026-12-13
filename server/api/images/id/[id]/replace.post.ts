@@ -8,6 +8,7 @@ import { blob } from 'hub:blob'
 import { images } from '../../../../db/schema'
 import { generateImageVariants } from '../../../../utils/generateImageVariants'
 import { getCloudflareImagesBinding } from '../../../../utils/cloudflareImages'
+import { getAvifGenerationStatus } from '~~/shared/utils/avifStatus'
 
 export default eventHandler(async (event) => {
   const session = await requireUserSession(event)
@@ -127,5 +128,6 @@ export default eventHandler(async (event) => {
   return {
     success: true,
     results: [updateResponse],
+    avifStatus: getAvifGenerationStatus(type, generatedVariants),
   }
 })

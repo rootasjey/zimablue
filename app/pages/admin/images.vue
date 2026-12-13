@@ -665,6 +665,14 @@ const handleReplaceFileSelect = async (event: Event) => {
           updated_at: updated.updated_at || updated.updatedAt || current.updated_at,
         }
       }
+      if (response.avifStatus === 'missing') {
+        toast({
+          title: 'Image remplacée sans AVIF',
+          description: 'Image enregistrée, mais la version AVIF n’a pas été générée.',
+          toast: 'soft-warning',
+          duration: 6000,
+        })
+      }
     } else {
       showErrorToast('Failed to replace image.', 'Error')
     }

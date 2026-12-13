@@ -171,11 +171,14 @@ async function uploadAndLink() {
       throw new Error("L'upload a échoué")
     }
 
+    const avifMissing = response.avifStatus === 'missing'
     toast({
-      title: 'Variante ajoutée',
-      description: `${aspectLabel.value} liée à ${parent.name}`,
-      toast: 'soft-success',
-      duration: 3000,
+      title: avifMissing ? 'Variante enregistrée sans AVIF' : 'Variante ajoutée',
+      description: avifMissing
+        ? 'Image enregistrée, mais la version AVIF n’a pas été générée.'
+        : `${aspectLabel.value} liée à ${parent.name}`,
+      toast: avifMissing ? 'soft-warning' : 'soft-success',
+      duration: 6000,
     })
 
     selectedFile.value = null

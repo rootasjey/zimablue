@@ -268,6 +268,16 @@ export const useImageUpload = () => {
         .map(result => result.value)
         .filter(value => value.success)
 
+      const missingAvifCount = successful.filter(value => value.response?.avifStatus === 'missing').length
+      if (missingAvifCount > 0) {
+        toast({
+          title: 'Images enregistrées sans AVIF',
+          description: `${missingAvifCount} image(s) enregistrée(s), mais la version AVIF n’a pas été générée.`,
+          toast: 'soft-warning',
+          duration: 6000,
+        })
+      }
+
       const failed = uploadResults
         .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
         .map(result => result.reason)
@@ -315,8 +325,17 @@ export const useImageUpload = () => {
     const sessionId = uploadProgressTracker.startUploadSession([file])
 
     try {
-      await gridStore.replaceImage(file, imageId)
+      const response = await gridStore.replaceImage(file, imageId)
       uploadProgressTracker.completeFile(`${sessionId}_file_0`, { imageId })
+
+      if (response?.avifStatus === 'missing') {
+        toast({
+          title: 'Image remplacée sans AVIF',
+          description: 'Image enregistrée, mais la version AVIF n’a pas été générée.',
+          toast: 'soft-warning',
+          duration: 6000,
+        })
+      }
 
       // Clear session after a delay
       setTimeout(() => {
