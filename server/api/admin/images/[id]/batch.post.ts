@@ -26,7 +26,7 @@ export default eventHandler(async (event) => {
     throw createError({ statusCode: 403, statusMessage: 'Admin access required' })
   }
 
-  const jobId = getRouterParam(event, 'jobId')
+  const jobId = getRouterParam(event, 'id')
   if (!jobId) throw createError({ statusCode: 400, statusMessage: 'Job ID is required' })
   
   const targetJobId = jobId
