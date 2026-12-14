@@ -2,9 +2,9 @@ import type { VariantType } from '~~/shared/types/image'
 import { blob } from 'hub:blob'
 import { IMAGE_SIZES, JPEG_VARIANT_QUALITY } from './images'
 import { CloudflareImagesError, encodeAvifWithImagesBinding, type CloudflareImagesBinding } from './cloudflareImages'
+import { MAX_CLOUDFLARE_IMAGES_INPUT_BYTES } from '~~/shared/utils/imageLimits'
 
 const AVIF_SIZES = new Set(['xs', 'sm', 'md', 'lg'])
-const MAX_AVIF_SOURCE_BYTES = 20 * 1024 * 1024
 
 interface JimpImageLike {
   bitmap: { data: Uint8Array; width: number; height: number }
@@ -48,7 +48,7 @@ export async function generateImageVariants(options: {
     pathname: originalPath ?? `${imagePrefix}/original.${extension}`,
   }]
 
-  const avifUnavailableReason = sourceBytes.byteLength > MAX_AVIF_SOURCE_BYTES
+  const avifUnavailableReason = sourceBytes.byteLength > MAX_CLOUDFLARE_IMAGES_INPUT_BYTES
     ? `Source image exceeds the Cloudflare Images 20 MB limit (${sourceBytes.byteLength} bytes)`
     : !imagesBinding
       ? 'Cloudflare Images binding is unavailable; AVIF was not generated'

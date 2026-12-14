@@ -1,4 +1,5 @@
 import { useUploadProgress } from './useUploadProgress'
+import { MAX_IMAGE_UPLOAD_BYTES } from '~~/shared/utils/imageLimits'
 
 export const useImageUpload = () => {
   const { loggedIn } = useUserSession()
@@ -31,12 +32,10 @@ export const useImageUpload = () => {
       return false
     }
 
-    // Optional: Add file size validation
-    const maxSize = 30 * 1024 * 1024 // 30MB
-    if (file.size > maxSize) {
+    if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
       toast({
         title: 'File Too Large',
-        description: 'Please select files smaller than 30MB.',
+        description: 'Please select files up to 30 MiB. Cloudflare AVIF conversion supports sources up to 20 MiB.',
         toast: 'soft-warning',
         showProgress: true,
       })
