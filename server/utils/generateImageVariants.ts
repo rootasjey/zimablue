@@ -2,7 +2,7 @@ import type { VariantType } from '~~/shared/types/image'
 import { blob } from 'hub:blob'
 import { IMAGE_SIZES, JPEG_VARIANT_QUALITY } from './images'
 import { CloudflareImagesError, encodeAvifWithImagesBinding, type CloudflareImagesBinding } from './cloudflareImages'
-import { MAX_CLOUDFLARE_IMAGES_INPUT_BYTES } from '~~/shared/utils/imageLimits'
+import { MAX_CLOUDFLARE_IMAGES_INPUT_BYTES } from '../../shared/utils/imageLimits'
 
 const AVIF_SIZES = new Set(['xs', 'sm', 'md', 'lg'])
 
