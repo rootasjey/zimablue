@@ -77,6 +77,7 @@
 
 <script lang="ts" setup>
 import type { Image } from '~~/shared/types/image'
+import { MAX_IMAGE_UPLOAD_BYTES } from '~~/shared/utils/imageLimits'
 
 interface Props {
   isOpen: boolean
@@ -122,8 +123,8 @@ function acceptFile(file: File) {
     uploadError.value = 'Le fichier doit être une image.'
     return
   }
-  if (file.size > 30 * 1024 * 1024) {
-    uploadError.value = 'Le fichier doit faire moins de 30MB.'
+  if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
+    uploadError.value = 'Le fichier doit faire 30 MiB ou moins.'
     return
   }
   selectedFile.value = file
