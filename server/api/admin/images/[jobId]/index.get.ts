@@ -1,6 +1,6 @@
 import { db } from 'hub:db'
 import { eq, gt } from 'drizzle-orm'
-import { images, imageVariantBackfillItems, imageVariantBackfillJobs } from '../../../db/schema'
+import { images, imageVariantBackfillItems, imageVariantBackfillJobs } from '../../../../db/schema'
 
 export default eventHandler(async (event) => {
   const session = await requireUserSession(event)
