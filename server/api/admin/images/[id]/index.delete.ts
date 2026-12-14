@@ -2,7 +2,7 @@
 
 import { db } from 'hub:db'
 import { eq } from 'drizzle-orm'
-import { images } from '../../../db/schema'
+import { images } from '../../../../db/schema'
 
 export default eventHandler(async (event) => {
   const session = await requireUserSession(event)

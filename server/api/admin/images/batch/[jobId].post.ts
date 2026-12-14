@@ -26,7 +26,7 @@ export default eventHandler(async (event) => {
     throw createError({ statusCode: 403, statusMessage: 'Admin access required' })
   }
 
-  const jobId = getRouterParam(event, 'id')
+  const jobId = getRouterParam(event, 'jobId')
   if (!jobId) throw createError({ statusCode: 400, statusMessage: 'Job ID is required' })
   
   const targetJobId = jobId
@@ -157,7 +157,7 @@ export default eventHandler(async (event) => {
       if (!claimed) continue
 
       try {
-        const response = await withLeaseHeartbeat(signal => $fetch<{ success: boolean, data?: { variants?: string | unknown[] } }>(
+        const response = await withLeaseHeartbeat(signal => event.$fetch<{ success: boolean, data?: { variants?: string | unknown[] } }>(
             `/api/admin/images/${item.imageId}/regenerate`,
             {
               method: 'POST',
