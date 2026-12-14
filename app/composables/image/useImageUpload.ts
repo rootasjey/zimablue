@@ -35,7 +35,7 @@ export const useImageUpload = () => {
     if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
       toast({
         title: 'File Too Large',
-        description: 'Please select files up to 30 MiB. Cloudflare AVIF input is limited to 20 MB; GIFs are not converted.',
+        description: 'Select files up to 30 MiB. AVIF has a 20 MB Cloudflare limit; GIFs are excluded. Larger uploads keep standard variants.',
         toast: 'soft-warning',
         showProgress: true,
       })

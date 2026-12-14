@@ -61,7 +61,8 @@
               <span class="i-ph-upload-simple text-3xl text-stone-400 dark:text-zinc-500" />
               <p class="text-sm text-stone-500 dark:text-zinc-400">Cliquez pour choisir un fichier</p>
               <p class="text-xs text-stone-400 dark:text-zinc-500 mt-1">JPEG, PNG, BMP, TIFF, GIF · max 30 MiB</p>
-              <p class="text-xs text-stone-400 dark:text-zinc-500">Cloudflare input limit: 20 MB; GIFs are not converted</p>
+              <p class="text-xs text-stone-400 dark:text-zinc-500">AVIF conversion: Cloudflare limit 20 MB; GIFs are excluded</p>
+              <p class="text-xs text-stone-400 dark:text-zinc-500">Larger uploads keep standard variants without AVIF</p>
             </div>
             <div v-else class="flex items-center justify-center gap-3">
               <span class="i-ph-check-circle text-2xl text-green-500" />
