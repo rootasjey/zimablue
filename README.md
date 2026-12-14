@@ -2,12 +2,13 @@
 
 [Go to website ↗ 🌓](https://zimablue.cc/)
 
-**CC BY-SA 4.0 License.**
+**Illustrations: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).**
+
+You may share and reuse these illustrations, including commercially, under the terms of this license.
 
 Finally sharing my illustrations with the world.
 
 Contemplate. Download. Share. Edit.
-But do not re-sell without permission.
 
 ## Features
 
