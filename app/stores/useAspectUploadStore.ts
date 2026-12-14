@@ -50,7 +50,7 @@ export const useAspectUploadStore = defineStore('aspect-upload', () => {
       }
 
       const gridStore = useGridStore()
-      await gridStore.fetchGrid()
+      await gridStore.fetchGrid({ preserveOnError: true })
       const selectedImage = gridStore.selectedImage
       if (selectedImage?.id === parent.id) {
         try {

@@ -29,8 +29,9 @@ export const useGridStore = defineStore('grid', () => {
     ids.forEach(id => pendingDeletes.delete(id))
   }
 
-  async function fetchGrid() {
+  async function fetchGrid(options: { preserveOnError?: boolean } = {}) {
     isLoading.value = true
+    let fetchedSuccessfully = false
 
     try {
       const res = await $fetch<{ success: true; data: Image[] }>('/api/grid', {
@@ -52,12 +53,15 @@ export const useGridStore = defineStore('grid', () => {
       })
 
       layout.value = [...serverImages, ...pendingUploads]
+      fetchedSuccessfully = true
     } catch (error) {
       console.error('Failed to fetch grid:', error)
-      layout.value = layout.value.filter(image => pendingUploadIds.has(image.id))
+      if (!options.preserveOnError) {
+        layout.value = []
+      }
     } finally {
       isLoading.value = false
-      initialized.value = true
+      initialized.value = fetchedSuccessfully || !options.preserveOnError
     }
   }
 
