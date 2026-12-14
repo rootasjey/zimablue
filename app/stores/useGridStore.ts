@@ -10,6 +10,7 @@ export const useGridStore = defineStore('grid', () => {
    * Whether the store has been initialized with data from the server.
    */
   const initialized = ref(false)
+  const needsRefresh = ref(false)
 
   // Track image ids that are _in the process_ of being deleted
   const pendingDeletes = new Set<number>()
@@ -54,10 +55,13 @@ export const useGridStore = defineStore('grid', () => {
 
       layout.value = [...serverImages, ...pendingUploads]
       fetchedSuccessfully = true
+      needsRefresh.value = false
     } catch (error) {
       console.error('Failed to fetch grid:', error)
       if (!options.preserveOnError) {
         layout.value = []
+      } else {
+        needsRefresh.value = true
       }
     } finally {
       isLoading.value = false
@@ -431,6 +435,7 @@ export const useGridStore = defineStore('grid', () => {
     initialized,
     isLoading,
     layout,
+    needsRefresh,
     replaceImage,
     saveLayout,
     selectedImage,

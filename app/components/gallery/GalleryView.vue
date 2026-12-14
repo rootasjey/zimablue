@@ -296,7 +296,7 @@ onMounted(() => {
   // Reset all stale modal state that persists across navigations (module-level singleton)
   imageModal.resetState()
 
-  if (!gridStore.initialized) {
+  if (!gridStore.initialized || gridStore.needsRefresh) {
     const loadingStartedAt = Date.now()
     gridStore.fetchGrid().finally(() => {
       const elapsed = Date.now() - loadingStartedAt
