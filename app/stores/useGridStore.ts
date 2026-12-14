@@ -65,7 +65,9 @@ export const useGridStore = defineStore('grid', () => {
       }
     } finally {
       isLoading.value = false
-      initialized.value = fetchedSuccessfully || !options.preserveOnError
+      if (fetchedSuccessfully || !options.preserveOnError) {
+        initialized.value = true
+      }
     }
   }
 
