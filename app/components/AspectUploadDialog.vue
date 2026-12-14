@@ -60,7 +60,9 @@
             <div v-if="!selectedFile" class="flex flex-col items-center justify-center">
               <span class="i-ph-upload-simple text-3xl text-stone-400 dark:text-zinc-500" />
               <p class="text-sm text-stone-500 dark:text-zinc-400">Cliquez pour choisir un fichier</p>
-              <p class="text-xs text-stone-400 dark:text-zinc-500 mt-1">PNG, JPG, WebP (max 30MB)</p>
+              <p class="text-xs text-stone-400 dark:text-zinc-500 mt-1">JPEG, PNG, BMP, TIFF, GIF · max 30 MiB</p>
+              <p class="text-xs text-stone-400 dark:text-zinc-500">AVIF conversion: Cloudflare limit 20 MB; GIFs are excluded</p>
+              <p class="text-xs text-stone-400 dark:text-zinc-500">Larger uploads keep standard variants without AVIF</p>
             </div>
             <div v-else class="flex items-center justify-center gap-3">
               <span class="i-ph-check-circle text-2xl text-green-500" />
@@ -96,6 +98,7 @@
 
 <script lang="ts" setup>
 import type { Image, VariantType } from '~~/shared/types/image'
+import { MAX_IMAGE_UPLOAD_BYTES } from '~~/shared/utils/imageLimits'
 
 const ASPECT_LABELS = ['Portrait', 'Paysage', 'Carré'] as const
 
@@ -135,8 +138,8 @@ function onFileSelected(event: Event) {
     uploadError.value = 'Le fichier doit être une image.'
     return
   }
-  if (file.size > 30 * 1024 * 1024) {
-    uploadError.value = 'Le fichier doit faire moins de 30MB.'
+  if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
+    uploadError.value = 'Le fichier doit faire 30 MiB ou moins.'
     return
   }
   selectedFile.value = file
