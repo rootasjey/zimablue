@@ -306,6 +306,16 @@ export const useGridStore = defineStore('grid', () => {
 
         const uploadedImage = res.data
         if (newGridItem) {
+          const pendingItemIndex = layout.value.findIndex(item => item.id === pendingId)
+          if (pendingItemIndex !== -1) {
+            const duplicateServerItemIndex = layout.value.findIndex(
+              (item, itemIndex) => itemIndex !== pendingItemIndex && item.id === uploadedImage.id,
+            )
+            if (duplicateServerItemIndex !== -1) {
+              layout.value.splice(duplicateServerItemIndex, 1)
+            }
+          }
+
           pendingUploadIds.delete(newGridItem.id)
           newGridItem.id = uploadedImage.id
           newGridItem.i = uploadedImage.id
@@ -336,8 +346,8 @@ export const useGridStore = defineStore('grid', () => {
     }
 
     if (newGridItem) {
-      pendingUploadIds.delete(newGridItem.id)
-      layout.value = layout.value.filter(item => item !== newGridItem)
+      pendingUploadIds.delete(pendingId)
+      layout.value = layout.value.filter(item => item.id !== pendingId)
     }
     onFileError?.(fileId, lastError)
     return { fileId, error: lastError, success: false }
