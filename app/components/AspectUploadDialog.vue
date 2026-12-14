@@ -73,6 +73,10 @@
           {{ uploadError }}
         </div>
 
+        <p v-if="aspectUploadStore.isUploading" class="text-sm text-blue-700 dark:text-blue-300" role="status">
+          Un autre ajout de variante est en cours. Vous pourrez en lancer un nouveau lorsqu’il sera terminé.
+        </p>
+
         <div class="flex justify-end gap-2 pt-2">
           <button
             class="px-4 h-9 rounded-lg text-sm font-medium bg-stone-100 dark:bg-zinc-800 text-stone-700 dark:text-zinc-300 hover:bg-stone-200 dark:hover:bg-zinc-700 transition-colors"
@@ -82,11 +86,11 @@
           </button>
           <button
             class="px-4 h-9 rounded-lg text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 flex items-center gap-1.5"
-            :disabled="!selectedFile || isUploading"
+            :disabled="!selectedFile || aspectUploadStore.isUploading"
             @click="uploadAndLink"
           >
-            <span v-if="isUploading" class="i-ph-spinner-gap animate-spin" />
-            {{ isUploading ? 'Upload...' : 'Upload & Link' }}
+            <span v-if="aspectUploadStore.isUploading" class="i-ph-spinner-gap animate-spin" />
+            {{ aspectUploadStore.isUploading ? 'Upload en cours…' : 'Upload & Link' }}
           </button>
         </div>
       </div>
@@ -107,7 +111,6 @@ interface Props {
 
 interface Emits {
   (e: 'update:isOpen', value: boolean): void
-  (e: 'complete'): void
 }
 
 const props = defineProps<Props>()
@@ -117,7 +120,6 @@ const aspectUploadStore = useAspectUploadStore()
 
 const aspectLabel = ref('Paysage')
 const selectedFile = ref<File | null>(null)
-const isUploading = ref(false)
 const uploadError = ref('')
 const fileInputRef = ref<HTMLInputElement>()
 
@@ -145,18 +147,12 @@ function onFileSelected(event: Event) {
 function uploadAndLink() {
   const file = selectedFile.value
   const parent = props.parentImage
-  if (!file || !parent || isUploading.value || aspectUploadStore.isUploading) return
+  if (!file || !parent || aspectUploadStore.isUploading) return
 
-  isUploading.value = true
   uploadError.value = ''
-  const operation = aspectUploadStore.uploadAndLink(file, parent, aspectLabel.value)
+  void aspectUploadStore.uploadAndLink(file, parent, aspectLabel.value)
   selectedFile.value = null
   emit('update:isOpen', false)
-  void operation.then((success) => {
-    if (success) emit('complete')
-  }).finally(() => {
-    isUploading.value = false
-  })
 }
 
 const parseVariants = (variants: string | VariantType[] | null | undefined): VariantType[] => {

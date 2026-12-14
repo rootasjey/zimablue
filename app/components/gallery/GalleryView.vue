@@ -215,7 +215,6 @@
         v-if="imageActions.aspectUploadParentImage.value"
         v-model:is-open="imageActions.showAspectUploadDialog.value"
         :parent-image="imageActions.aspectUploadParentImage.value"
-        @complete="handleAspectUploadComplete"
       />
     </ClientOnly>
   </div>
@@ -621,9 +620,6 @@ const handleAspectVariantsUpdate = async (variants: Image[]) => {
   await gridStore.fetchGrid()
 }
 
-const handleAspectUploadComplete = async () => {
-  await gridStore.fetchGrid()
-}
 </script>
 
 <style scoped>

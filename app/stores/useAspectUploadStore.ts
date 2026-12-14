@@ -1,4 +1,5 @@
 import type { Image } from '~~/shared/types/image'
+import { useGridStore } from '~/stores/useGridStore'
 
 export type AspectUploadStatus = 'uploading' | 'completed' | 'error'
 
@@ -46,6 +47,16 @@ export const useAspectUploadStore = defineStore('aspect-upload', () => {
 
       if (!response?.success) {
         throw new Error("L'upload ou la liaison a échoué.")
+      }
+
+      const gridStore = useGridStore()
+      await gridStore.fetchGrid()
+      if (gridStore.selectedImage?.id === parent.id) {
+        try {
+          gridStore.selectedImage = await $fetch<Image>(`/api/images/slug/${parent.slug}`)
+        } catch (refreshError) {
+          console.error('Failed to refresh the linked illustration:', refreshError)
+        }
       }
 
       const avifMissing = response.avifStatus === 'missing'
