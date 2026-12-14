@@ -5,6 +5,7 @@
     </NuxtLayout>
     
     <NToaster />
+    <AspectUploadStatus />
     <div class="hidden sm:block">
       <GlobalSearchDialog />
     </div>
@@ -14,6 +15,7 @@
 
 <script lang="ts" setup>
 import '@una-ui/preset/una.css'
+import AspectUploadStatus from '~/components/image/AspectUploadStatus.vue'
 import GlobalSearchDialog from '~/components/search/GlobalSearchDialog.vue'
 import HiddenFileInputs from '~/components/HiddenFileInputs.vue'
 

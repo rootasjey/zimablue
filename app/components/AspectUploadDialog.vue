@@ -96,6 +96,7 @@
 
 <script lang="ts" setup>
 import type { Image, VariantType } from '~~/shared/types/image'
+import { useAspectUploadStore } from '~/stores/useAspectUploadStore'
 
 const ASPECT_LABELS = ['Portrait', 'Paysage', 'Carré'] as const
 
@@ -112,8 +113,7 @@ interface Emits {
 const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 
-const { toast } = useToast()
-const { showErrorToast } = useErrorToast()
+const aspectUploadStore = useAspectUploadStore()
 
 const aspectLabel = ref('Paysage')
 const selectedFile = ref<File | null>(null)
@@ -142,54 +142,21 @@ function onFileSelected(event: Event) {
   selectedFile.value = file
 }
 
-async function uploadAndLink() {
+function uploadAndLink() {
   const file = selectedFile.value
   const parent = props.parentImage
-  if (!file || !parent) return
+  if (!file || !parent || isUploading.value || aspectUploadStore.isUploading) return
 
   isUploading.value = true
   uploadError.value = ''
-
-  try {
-    const formData = new FormData()
-    formData.append('file', file)
-    formData.append('fileName', file.name)
-    formData.append('type', file.type)
-    formData.append('x', '0')
-    formData.append('y', '0')
-    formData.append('w', '4')
-    formData.append('h', '6')
-    formData.append('aspectGroupId', parent.id.toString())
-    formData.append('aspectLabel', aspectLabel.value)
-
-    const response: any = await $fetch('/api/images/upload', {
-      method: 'POST',
-      body: formData,
-    })
-
-    if (!response?.success) {
-      throw new Error("L'upload a échoué")
-    }
-
-    const avifMissing = response.avifStatus === 'missing'
-    toast({
-      title: avifMissing ? 'Variante enregistrée sans AVIF' : 'Variante ajoutée',
-      description: avifMissing
-        ? 'Image enregistrée, mais la version AVIF n’a pas été générée.'
-        : `${aspectLabel.value} liée à ${parent.name}`,
-      toast: avifMissing ? 'soft-warning' : 'soft-success',
-      duration: 6000,
-    })
-
-    selectedFile.value = null
-    emit('complete')
-    emit('update:isOpen', false)
-  } catch (error) {
-    showErrorToast(error, 'Erreur', "Échec de l'upload de la variante.")
-    uploadError.value = "Échec de l'upload. Veuillez réessayer."
-  } finally {
+  const operation = aspectUploadStore.uploadAndLink(file, parent, aspectLabel.value)
+  selectedFile.value = null
+  emit('update:isOpen', false)
+  void operation.then((success) => {
+    if (success) emit('complete')
+  }).finally(() => {
     isUploading.value = false
-  }
+  })
 }
 
 const parseVariants = (variants: string | VariantType[] | null | undefined): VariantType[] => {
