@@ -46,9 +46,21 @@
         <div class="space-y-1">
           <label class="text-xs font-medium text-stone-500 dark:text-zinc-400">Fichier image</label>
           <div
-            class="relative border-2 border-dashed border-stone-300 dark:border-zinc-600 rounded-lg p-8 text-center cursor-pointer hover:border-solid hover:border-indigo-400 dark:hover:border-indigo-500 transition-colors"
-            :class="{ 'opacity-50': selectedFile }"
+            role="button"
+            tabindex="0"
+            aria-label="Choisir ou déposer un fichier image"
+            class="relative border-2 border-dashed border-stone-300 dark:border-zinc-600 rounded-lg p-8 text-center cursor-pointer hover:border-indigo-400 dark:hover:border-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
+            :class="{
+              'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/20': isDragging,
+              'opacity-50': selectedFile && !isDragging,
+            }"
             @click="triggerFilePick"
+            @keydown.enter.prevent="triggerFilePick"
+            @keydown.space.prevent="triggerFilePick"
+            @dragenter.prevent="isDragging = true"
+            @dragover.prevent="isDragging = true"
+            @dragleave.prevent="onDragLeave"
+            @drop.prevent="onFileDropped"
           >
             <input
               ref="fileInputRef"
@@ -59,7 +71,7 @@
             />
             <div v-if="!selectedFile" class="flex flex-col items-center justify-center">
               <span class="i-ph-upload-simple text-3xl text-stone-400 dark:text-zinc-500" />
-              <p class="text-sm text-stone-500 dark:text-zinc-400">Cliquez pour choisir un fichier</p>
+              <p class="text-sm text-stone-500 dark:text-zinc-400">Cliquez pour choisir ou déposez un fichier</p>
               <p class="text-xs text-stone-400 dark:text-zinc-500 mt-1">PNG, JPG, WebP (max 30MB)</p>
             </div>
             <div v-else class="flex items-center justify-center gap-3">
@@ -119,6 +131,7 @@ const aspectLabel = ref('Paysage')
 const selectedFile = ref<File | null>(null)
 const isUploading = ref(false)
 const uploadError = ref('')
+const isDragging = ref(false)
 const fileInputRef = ref<HTMLInputElement>()
 
 function triggerFilePick() {
@@ -126,11 +139,29 @@ function triggerFilePick() {
 }
 
 function onFileSelected(event: Event) {
-  uploadError.value = ''
   const input = event.target as HTMLInputElement
   const files = input.files
   if (!files?.length) return
-  const file = files[0]!
+  acceptFile(files[0]!)
+  input.value = ''
+}
+
+function onFileDropped(event: DragEvent) {
+  isDragging.value = false
+  const file = event.dataTransfer?.files[0]
+  if (file) acceptFile(file)
+}
+
+function onDragLeave(event: DragEvent) {
+  const relatedTarget = event.relatedTarget
+  const currentTarget = event.currentTarget
+  if (!(relatedTarget instanceof Node) || !(currentTarget instanceof Element) || !currentTarget.contains(relatedTarget)) {
+    isDragging.value = false
+  }
+}
+
+function acceptFile(file: File) {
+  uploadError.value = ''
   if (!file.type.startsWith('image/')) {
     uploadError.value = 'Le fichier doit être une image.'
     return
