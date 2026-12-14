@@ -51,9 +51,13 @@ export const useAspectUploadStore = defineStore('aspect-upload', () => {
 
       const gridStore = useGridStore()
       await gridStore.fetchGrid()
-      if (gridStore.selectedImage?.id === parent.id) {
+      const selectedImage = gridStore.selectedImage
+      if (selectedImage?.id === parent.id) {
         try {
-          gridStore.selectedImage = await $fetch<Image>(`/api/images/slug/${parent.slug}`)
+          const refreshedImage = await $fetch<Image>(`/api/images/slug/${parent.slug}`)
+          if (gridStore.selectedImage === selectedImage) {
+            selectedImage.aspect_variants = refreshedImage.aspect_variants
+          }
         } catch (refreshError) {
           console.error('Failed to refresh the linked illustration:', refreshError)
         }
