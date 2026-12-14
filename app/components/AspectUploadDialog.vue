@@ -73,6 +73,10 @@
           {{ uploadError }}
         </div>
 
+        <p v-if="aspectUploadStore.isUploading" class="text-sm text-blue-700 dark:text-blue-300" role="status">
+          Un autre ajout de variante est en cours. Vous pourrez en lancer un nouveau lorsqu’il sera terminé.
+        </p>
+
         <div class="flex justify-end gap-2 pt-2">
           <button
             class="px-4 h-9 rounded-lg text-sm font-medium bg-stone-100 dark:bg-zinc-800 text-stone-700 dark:text-zinc-300 hover:bg-stone-200 dark:hover:bg-zinc-700 transition-colors"
@@ -82,11 +86,11 @@
           </button>
           <button
             class="px-4 h-9 rounded-lg text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 flex items-center gap-1.5"
-            :disabled="!selectedFile || isUploading"
+            :disabled="!selectedFile || aspectUploadStore.isUploading"
             @click="uploadAndLink"
           >
-            <span v-if="isUploading" class="i-ph-spinner-gap animate-spin" />
-            {{ isUploading ? 'Upload...' : 'Upload & Link' }}
+            <span v-if="aspectUploadStore.isUploading" class="i-ph-spinner-gap animate-spin" />
+            {{ aspectUploadStore.isUploading ? 'Upload en cours…' : 'Upload & Link' }}
           </button>
         </div>
       </div>
@@ -96,6 +100,7 @@
 
 <script lang="ts" setup>
 import type { Image, VariantType } from '~~/shared/types/image'
+import { useAspectUploadStore } from '~/stores/useAspectUploadStore'
 
 const ASPECT_LABELS = ['Portrait', 'Paysage', 'Carré'] as const
 
@@ -106,18 +111,15 @@ interface Props {
 
 interface Emits {
   (e: 'update:isOpen', value: boolean): void
-  (e: 'complete'): void
 }
 
 const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 
-const { toast } = useToast()
-const { showErrorToast } = useErrorToast()
+const aspectUploadStore = useAspectUploadStore()
 
 const aspectLabel = ref('Paysage')
 const selectedFile = ref<File | null>(null)
-const isUploading = ref(false)
 const uploadError = ref('')
 const fileInputRef = ref<HTMLInputElement>()
 
@@ -142,54 +144,15 @@ function onFileSelected(event: Event) {
   selectedFile.value = file
 }
 
-async function uploadAndLink() {
+function uploadAndLink() {
   const file = selectedFile.value
   const parent = props.parentImage
-  if (!file || !parent) return
+  if (!file || !parent || aspectUploadStore.isUploading) return
 
-  isUploading.value = true
   uploadError.value = ''
-
-  try {
-    const formData = new FormData()
-    formData.append('file', file)
-    formData.append('fileName', file.name)
-    formData.append('type', file.type)
-    formData.append('x', '0')
-    formData.append('y', '0')
-    formData.append('w', '4')
-    formData.append('h', '6')
-    formData.append('aspectGroupId', parent.id.toString())
-    formData.append('aspectLabel', aspectLabel.value)
-
-    const response: any = await $fetch('/api/images/upload', {
-      method: 'POST',
-      body: formData,
-    })
-
-    if (!response?.success) {
-      throw new Error("L'upload a échoué")
-    }
-
-    const avifMissing = response.avifStatus === 'missing'
-    toast({
-      title: avifMissing ? 'Variante enregistrée sans AVIF' : 'Variante ajoutée',
-      description: avifMissing
-        ? 'Image enregistrée, mais la version AVIF n’a pas été générée.'
-        : `${aspectLabel.value} liée à ${parent.name}`,
-      toast: avifMissing ? 'soft-warning' : 'soft-success',
-      duration: 6000,
-    })
-
-    selectedFile.value = null
-    emit('complete')
-    emit('update:isOpen', false)
-  } catch (error) {
-    showErrorToast(error, 'Erreur', "Échec de l'upload de la variante.")
-    uploadError.value = "Échec de l'upload. Veuillez réessayer."
-  } finally {
-    isUploading.value = false
-  }
+  void aspectUploadStore.uploadAndLink(file, parent, aspectLabel.value)
+  selectedFile.value = null
+  emit('update:isOpen', false)
 }
 
 const parseVariants = (variants: string | VariantType[] | null | undefined): VariantType[] => {

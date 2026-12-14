@@ -273,7 +273,6 @@
         v-if="imageActions.aspectUploadParentImage.value"
         v-model:is-open="imageActions.showAspectUploadDialog.value"
         :parent-image="imageActions.aspectUploadParentImage.value"
-        @complete="handleAspectUploadComplete"
       />
     </ClientOnly>
   </div>
@@ -669,10 +668,6 @@ const handleAspectVariantsUpdate = (variants: Image[]) => {
   if (imageActions.aspectVariantDialogImage.value) {
     imageActions.aspectVariantDialogImage.value.aspect_variants = variants
   }
-}
-
-const handleAspectUploadComplete = async () => {
-  await fetchImage()
 }
 
 onMounted(async () => {
