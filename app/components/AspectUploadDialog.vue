@@ -1,108 +1,84 @@
 <template>
   <NDialog
+    v-if="isViewportReady && isDesktop"
     :open="isOpen"
-    @update:open="$emit('update:isOpen', $event)"
+    @update:open="emit('update:isOpen', $event)"
     :show-close="false"
     :_dialog="{ class: 'w-[calc(100vw-1rem)] sm:max-w-lg' }"
   >
     <template #content>
-      <div class="p-3 space-y-5">
-        <div class="flex items-center justify-between">
+      <div class="p-3">
+        <div class="flex items-center justify-between mb-5">
           <h2 class="text-lg font-semibold text-zinc-900 dark:text-zinc-100">Upload as Aspect Variant</h2>
           <button
+            aria-label="Fermer"
             class="w-8 h-8 flex items-center justify-center rounded-lg text-stone-400 hover:bg-stone-100 dark:hover:bg-zinc-700 transition-colors"
-            @click="$emit('update:isOpen', false)"
+            @click="emit('update:isOpen', false)"
           >
             <span class="i-ph-x text-lg" />
           </button>
         </div>
-
-        <div v-if="parentImage" class="flex items-center gap-3 p-3 rounded-lg bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800">
-          <NuxtImg
-            :src="getThumbSrc(parentImage)"
-            provider="hubblob"
-            :alt="parentImage.name"
-            class="w-12 h-12 rounded-lg object-cover flex-shrink-0 bg-stone-100 dark:bg-zinc-800"
-            @error="handleImgError"
-          />
-          <div>
-            <p class="text-sm font-medium text-zinc-900 dark:text-zinc-100">Lier à : {{ parentImage.name }}</p>
-            <p class="text-xs text-stone-500 dark:text-zinc-400 mt-0.5">Le nouveau fichier sera ajouté comme variante</p>
-          </div>
-        </div>
-
-        <!-- Aspect label selector -->
-        <div class="space-y-1">
-          <label class="text-xs font-medium text-stone-500 dark:text-zinc-400">Label de la variante</label>
-          <select
-            v-model="aspectLabel"
-            class="w-full px-3 h-9 rounded-lg text-sm bg-stone-100 dark:bg-zinc-800 border border-stone-200 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-indigo-500/40 transition"
-          >
-            <option v-for="l in ASPECT_LABELS" :key="l" :value="l">{{ l }}</option>
-          </select>
-        </div>
-
-        <!-- File selector -->
-        <div class="space-y-1">
-          <label class="text-xs font-medium text-stone-500 dark:text-zinc-400">Fichier image</label>
-          <div
-            class="relative border-2 border-dashed border-stone-300 dark:border-zinc-600 rounded-lg p-8 text-center cursor-pointer hover:border-solid hover:border-indigo-400 dark:hover:border-indigo-500 transition-colors"
-            :class="{ 'opacity-50': selectedFile }"
-            @click="triggerFilePick"
-          >
-            <input
-              ref="fileInputRef"
-              type="file"
-              accept="image/*"
-              class="hidden"
-              @change="onFileSelected"
-            />
-            <div v-if="!selectedFile" class="flex flex-col items-center justify-center">
-              <span class="i-ph-upload-simple text-3xl text-stone-400 dark:text-zinc-500" />
-              <p class="text-sm text-stone-500 dark:text-zinc-400">Cliquez pour choisir un fichier</p>
-              <p class="text-xs text-stone-400 dark:text-zinc-500 mt-1">PNG, JPG, WebP (max 30MB)</p>
-            </div>
-            <div v-else class="flex items-center justify-center gap-3">
-              <span class="i-ph-check-circle text-2xl text-green-500" />
-              <span class="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate max-w-60">{{ selectedFile.name }}</span>
-            </div>
-          </div>
-        </div>
-
-        <div v-if="uploadError" class="p-3 rounded-lg bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 text-sm text-rose-600 dark:text-rose-400">
-          {{ uploadError }}
-        </div>
-
-        <p v-if="aspectUploadStore.isUploading" class="text-sm text-blue-700 dark:text-blue-300" role="status">
-          Un autre ajout de variante est en cours. Vous pourrez en lancer un nouveau lorsqu’il sera terminé.
-        </p>
-
-        <div class="flex justify-end gap-2 pt-2">
-          <button
-            class="px-4 h-9 rounded-lg text-sm font-medium bg-stone-100 dark:bg-zinc-800 text-stone-700 dark:text-zinc-300 hover:bg-stone-200 dark:hover:bg-zinc-700 transition-colors"
-            @click="$emit('update:isOpen', false)"
-          >
-            Annuler
-          </button>
-          <button
-            class="px-4 h-9 rounded-lg text-sm font-medium bg-indigo-500 text-white hover:bg-indigo-600 transition-colors disabled:opacity-50 flex items-center gap-1.5"
-            :disabled="!selectedFile || aspectUploadStore.isUploading"
-            @click="uploadAndLink"
-          >
-            <span v-if="aspectUploadStore.isUploading" class="i-ph-spinner-gap animate-spin" />
-            {{ aspectUploadStore.isUploading ? 'Upload en cours…' : 'Upload & Link' }}
-          </button>
-        </div>
+        <AspectUploadForm
+          :parent-image="parentImage"
+          :aspect-label="aspectLabel"
+          :selected-file="selectedFile"
+          :is-uploading="isUploading"
+          :upload-error="uploadError"
+          :is-dragging="isDragging"
+          @update:aspect-label="aspectLabel = $event"
+          @select-file="acceptFile"
+          @drag-change="isDragging = $event"
+          @close="emit('update:isOpen', false)"
+          @upload="uploadAndLink"
+        />
       </div>
     </template>
   </NDialog>
+
+  <NDrawer
+    v-else-if="isViewportReady"
+    :open="isOpen"
+    @update:open="emit('update:isOpen', $event)"
+  >
+    <NDrawerContent class="w-full max-w-[100vw] bottom-0 max-h-[90dvh] overflow-y-auto pb-[env(safe-area-inset-bottom)] animate-in slide-in-from-bottom-2">
+      <NDrawerHeader class="flex-row items-center justify-between pb-0">
+        <div class="min-w-0">
+          <NDrawerTitle>Upload as Aspect Variant</NDrawerTitle>
+          <NDrawerDescription class="sr-only">
+            Choisissez un fichier image et son label pour le lier à {{ parentImage?.name }}.
+          </NDrawerDescription>
+        </div>
+        <button
+          aria-label="Fermer"
+          class="w-8 h-8 flex-shrink-0 flex items-center justify-center rounded-lg text-stone-400 hover:bg-stone-100 dark:hover:bg-zinc-700 transition-colors"
+          @click="emit('update:isOpen', false)"
+        >
+          <span class="i-ph-x text-lg" />
+        </button>
+      </NDrawerHeader>
+      <AspectUploadForm
+        class="p-4 pt-3"
+        :parent-image="parentImage"
+        :aspect-label="aspectLabel"
+        :selected-file="selectedFile"
+        :is-uploading="isUploading"
+        :upload-error="uploadError"
+        :is-dragging="isDragging"
+        @update:aspect-label="aspectLabel = $event"
+        @select-file="acceptFile"
+        @drag-change="isDragging = $event"
+        @close="emit('update:isOpen', false)"
+        @upload="uploadAndLink"
+      />
+      <NDrawerFooter />
+    </NDrawerContent>
+  </NDrawer>
 </template>
 
 <script lang="ts" setup>
-import type { Image, VariantType } from '~~/shared/types/image'
+import type { Image } from '~~/shared/types/image'
 import { useAspectUploadStore } from '~/stores/useAspectUploadStore'
-
-const ASPECT_LABELS = ['Portrait', 'Paysage', 'Carré'] as const
+import { MAX_IMAGE_UPLOAD_BYTES } from '~~/shared/utils/imageLimits'
 
 interface Props {
   isOpen: boolean
@@ -117,28 +93,37 @@ const props = defineProps<Props>()
 const emit = defineEmits<Emits>()
 
 const aspectUploadStore = useAspectUploadStore()
+const isUploading = computed(() => aspectUploadStore.isUploading)
 
 const aspectLabel = ref('Paysage')
 const selectedFile = ref<File | null>(null)
 const uploadError = ref('')
-const fileInputRef = ref<HTMLInputElement>()
+const isDragging = ref(false)
+const isViewportReady = ref(false)
+const isDesktop = ref(false)
+let desktopMediaQuery: MediaQueryList | undefined
 
-function triggerFilePick() {
-  fileInputRef.value?.click()
+function updateViewport() {
+  isDesktop.value = desktopMediaQuery?.matches ?? false
 }
 
-function onFileSelected(event: Event) {
+onMounted(() => {
+  desktopMediaQuery = window.matchMedia('(min-width: 640px)')
+  updateViewport()
+  desktopMediaQuery.addEventListener('change', updateViewport)
+  isViewportReady.value = true
+})
+
+onBeforeUnmount(() => desktopMediaQuery?.removeEventListener('change', updateViewport))
+
+function acceptFile(file: File) {
   uploadError.value = ''
-  const input = event.target as HTMLInputElement
-  const files = input.files
-  if (!files?.length) return
-  const file = files[0]!
   if (!file.type.startsWith('image/')) {
     uploadError.value = 'Le fichier doit être une image.'
     return
   }
-  if (file.size > 30 * 1024 * 1024) {
-    uploadError.value = 'Le fichier doit faire moins de 30MB.'
+  if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
+    uploadError.value = 'Le fichier doit faire 30 MiB ou moins.'
     return
   }
   selectedFile.value = file
@@ -155,28 +140,4 @@ function uploadAndLink() {
   emit('update:isOpen', false)
 }
 
-const parseVariants = (variants: string | VariantType[] | null | undefined): VariantType[] => {
-  try {
-    if (!variants) return []
-    if (Array.isArray(variants)) return variants
-    const parsed = JSON.parse(variants) as VariantType[]
-    return Array.isArray(parsed) ? parsed : []
-  } catch {
-    return []
-  }
-}
-
-const getThumbSrc = (row: { variants?: string | VariantType[]; pathname?: string } | null) => {
-  if (!row) return ''
-  const list = parseVariants(row.variants as any)
-  const found = list.find(v => v.size === 'xxs' || v.size === 'xs' || v.size === 'sm')
-  const path = found?.pathname || row.pathname || ''
-  return path.startsWith('/') ? path : `/${path}`
-}
-
-const handleImgError = (payload: string | Event) => {
-  const evt = payload as Event
-  const img = evt?.target as HTMLImageElement | undefined
-  if (img) img.style.display = 'none'
-}
 </script>
