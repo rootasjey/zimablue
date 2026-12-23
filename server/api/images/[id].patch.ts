@@ -21,6 +21,13 @@ export default defineEventHandler(async (event) => {
   }
 
   const { name, description, slug, tags: tagsInput, aspectLabel } = body
+  if (tagsInput !== undefined && !Array.isArray(tagsInput)) {
+    throw createError({ statusCode: 400, message: 'Tags must be an array' })
+  }
+  const validTags = filterValidTags(tagsInput)
+  if (Array.isArray(tagsInput) && tagsInput.length > 0 && validTags.length === 0) {
+    throw createError({ statusCode: 400, message: 'Tags must contain valid names' })
+  }
 
   try {
     let normalizedSlug: string | undefined
@@ -42,8 +49,7 @@ export default defineEventHandler(async (event) => {
     }
     await db.update(images).set(updates).where(eq(images.id, Number(id)))
 
-    const validTags = filterValidTags(tagsInput)
-    if (validTags.length > 0) {
+    if (Array.isArray(tagsInput)) {
       await db.delete(imageTags).where(eq(imageTags.imageId, Number(id)))
 
       for (const tagName of validTags) {
