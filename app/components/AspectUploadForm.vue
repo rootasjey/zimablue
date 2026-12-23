@@ -69,6 +69,10 @@
       {{ uploadError }}
     </div>
 
+    <p v-if="isUploading" class="text-sm text-blue-700 dark:text-blue-300" role="status">
+      Un autre ajout de variante est en cours. Vous pourrez en lancer un nouveau lorsqu’il sera terminé.
+    </p>
+
     <div class="flex justify-end gap-2 pt-2">
       <button
         class="px-4 h-9 rounded-lg text-sm font-medium bg-stone-100 dark:bg-zinc-800 text-stone-700 dark:text-zinc-300 hover:bg-stone-200 dark:hover:bg-zinc-700 transition-colors"

@@ -215,7 +215,6 @@
         v-if="imageActions.aspectUploadParentImage.value"
         v-model:is-open="imageActions.showAspectUploadDialog.value"
         :parent-image="imageActions.aspectUploadParentImage.value"
-        @complete="handleAspectUploadComplete"
       />
     </ClientOnly>
   </div>
@@ -297,7 +296,7 @@ onMounted(() => {
   // Reset all stale modal state that persists across navigations (module-level singleton)
   imageModal.resetState()
 
-  if (!gridStore.initialized) {
+  if (!gridStore.initialized || gridStore.needsRefresh) {
     const loadingStartedAt = Date.now()
     gridStore.fetchGrid().finally(() => {
       const elapsed = Date.now() - loadingStartedAt
@@ -621,9 +620,6 @@ const handleAspectVariantsUpdate = async (variants: Image[]) => {
   await gridStore.fetchGrid()
 }
 
-const handleAspectUploadComplete = async () => {
-  await gridStore.fetchGrid()
-}
 </script>
 
 <style scoped>

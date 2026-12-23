@@ -10,9 +10,12 @@ export const useGridStore = defineStore('grid', () => {
    * Whether the store has been initialized with data from the server.
    */
   const initialized = ref(false)
+  const needsRefresh = ref(false)
 
   // Track image ids that are _in the process_ of being deleted
   const pendingDeletes = new Set<number>()
+  const pendingUploadIds = new Set<number>()
+  let temporaryUploadId = 0
 
   function applyIncomingLayout(newLayout: Image[]) {
     // Prevent layout updates from re-adding images that are currently being deleted
@@ -27,8 +30,9 @@ export const useGridStore = defineStore('grid', () => {
     ids.forEach(id => pendingDeletes.delete(id))
   }
 
-  async function fetchGrid() {
+  async function fetchGrid(options: { preserveOnError?: boolean } = {}) {
     isLoading.value = true
+    let fetchedSuccessfully = false
 
     try {
       const res = await $fetch<{ success: true; data: Image[] }>('/api/grid', {
@@ -39,13 +43,31 @@ export const useGridStore = defineStore('grid', () => {
         },
       })
 
-      layout.value = Array.isArray(res.data) ? res.data : []
+      const serverImages = Array.isArray(res.data) ? res.data : []
+      const serverImageIds = new Set(serverImages.map(image => image.id))
+      const pendingUploads = layout.value.filter((image) => {
+        if (serverImageIds.has(image.id)) {
+          pendingUploadIds.delete(image.id)
+          return false
+        }
+        return pendingUploadIds.has(image.id)
+      })
+
+      layout.value = [...serverImages, ...pendingUploads]
+      fetchedSuccessfully = true
+      needsRefresh.value = false
     } catch (error) {
       console.error('Failed to fetch grid:', error)
-      layout.value = []
+      if (!options.preserveOnError) {
+        layout.value = []
+      } else {
+        needsRefresh.value = true
+      }
     } finally {
       isLoading.value = false
-      initialized.value = true
+      if (fetchedSuccessfully || !options.preserveOnError) {
+        initialized.value = true
+      }
     }
   }
 
@@ -229,18 +251,19 @@ export const useGridStore = defineStore('grid', () => {
     })
     onProgress?.(fileId, 15)
 
+    const pendingId = -(Date.now() * 1000 + temporaryUploadId++)
     newGridItem = {
       created_at: new Date().toString(),
       x: (layout.value.length * 2) % 14,
       y: gridBottom + (index * 6),
       w: 2,
       h: 6,
-      i: layout.value.length + 1,
+      i: pendingId,
       name: file.name,
       description: "",
       sum: 0,
       sum_abs: 0,
-      id: layout.value.length + 1,
+      id: pendingId,
       slug: "",
       stats_downloads: 0,
       stats_likes: 0,
@@ -253,6 +276,7 @@ export const useGridStore = defineStore('grid', () => {
       aspect_label: aspectOptions?.aspectLabel ?? '',
       aspect_group_id: aspectOptions?.aspectGroupId ?? null,
     }
+    pendingUploadIds.add(pendingId)
     layout.value.push(newGridItem)
 
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -292,8 +316,20 @@ export const useGridStore = defineStore('grid', () => {
 
         const uploadedImage = res.data
         if (newGridItem) {
+          const pendingItemIndex = layout.value.findIndex(item => item.id === pendingId)
+          if (pendingItemIndex !== -1) {
+            const duplicateServerItemIndex = layout.value.findIndex(
+              (item, itemIndex) => itemIndex !== pendingItemIndex && item.id === uploadedImage.id,
+            )
+            if (duplicateServerItemIndex !== -1) {
+              layout.value.splice(duplicateServerItemIndex, 1)
+            }
+          }
+
+          pendingUploadIds.delete(newGridItem.id)
           newGridItem.id = uploadedImage.id
           newGridItem.i = uploadedImage.id
+          pendingUploadIds.add(uploadedImage.id)
           newGridItem.created_at = uploadedImage.created_at
           newGridItem.updated_at = uploadedImage.updated_at
           newGridItem.name = uploadedImage.name
@@ -320,7 +356,8 @@ export const useGridStore = defineStore('grid', () => {
     }
 
     if (newGridItem) {
-      layout.value = layout.value.filter(item => item.id !== newGridItem!.id)
+      pendingUploadIds.delete(pendingId)
+      layout.value = layout.value.filter(item => item.id !== pendingId)
     }
     onFileError?.(fileId, lastError)
     return { fileId, error: lastError, success: false }
@@ -400,6 +437,7 @@ export const useGridStore = defineStore('grid', () => {
     initialized,
     isLoading,
     layout,
+    needsRefresh,
     replaceImage,
     saveLayout,
     selectedImage,
