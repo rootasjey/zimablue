@@ -1,4 +1,5 @@
 import { db } from 'hub:db'
+import type { BatchItem } from 'drizzle-orm/batch'
 import { tags, images, collections, imageTags, collectionImages } from '../../db/schema'
 
 export default eventHandler(async (event) => {
@@ -17,11 +18,12 @@ export default eventHandler(async (event) => {
   const payload = JSON.parse(text)
 
   const counts = { images: 0, collections: 0, tags: 0 }
+  const statements: BatchItem<'sqlite'>[] = []
 
   // Import tags
   if (Array.isArray(payload.tags)) {
     for (const t of payload.tags) {
-      await db.insert(tags)
+      statements.push(db.insert(tags)
         .values({
           id: t.id,
           name: t.name,
@@ -42,7 +44,7 @@ export default eventHandler(async (event) => {
             usageCount: t.usage_count ?? 0,
             updatedAt: t.updated_at ? new Date(t.updated_at) : new Date()
           }
-        })
+        }))
       counts.tags++
     }
   }
@@ -50,7 +52,7 @@ export default eventHandler(async (event) => {
   // Import images (metadata only)
   if (Array.isArray(payload.images)) {
     for (const i of payload.images) {
-      await db.insert(images)
+      statements.push(db.insert(images)
         .values({
           id: i.id,
           name: i.name,
@@ -78,7 +80,7 @@ export default eventHandler(async (event) => {
             slug: i.slug,
             updatedAt: i.updated_at ? new Date(i.updated_at) : new Date()
           }
-        })
+        }))
       counts.images++
     }
   }
@@ -86,7 +88,7 @@ export default eventHandler(async (event) => {
   // Import collections
   if (Array.isArray(payload.collections)) {
     for (const c of payload.collections) {
-      await db.insert(collections)
+      statements.push(db.insert(collections)
         .values({
           id: c.id,
           name: c.name,
@@ -110,7 +112,7 @@ export default eventHandler(async (event) => {
             isPublic: c.is_public ?? true,
             updatedAt: c.updated_at ? new Date(c.updated_at) : new Date()
           }
-        })
+        }))
       counts.collections++
     }
   }
@@ -118,28 +120,32 @@ export default eventHandler(async (event) => {
   // Relations
   if (Array.isArray(payload.image_tags)) {
     for (const it of payload.image_tags) {
-      await db.insert(imageTags)
+      statements.push(db.insert(imageTags)
         .values({
           imageId: it.image_id,
           tagId: it.tag_id,
           createdAt: it.created_at ? new Date(it.created_at) : new Date()
         })
-        .onConflictDoNothing()
+        .onConflictDoNothing())
     }
   }
 
   if (Array.isArray(payload.collection_images)) {
     for (const ci of payload.collection_images) {
-      await db.insert(collectionImages)
+      statements.push(db.insert(collectionImages)
         .values({
           collectionId: ci.collection_id,
           imageId: ci.image_id,
           position: ci.position ?? 0,
           addedAt: ci.added_at ? new Date(ci.added_at) : new Date()
         })
-        .onConflictDoNothing()
+        .onConflictDoNothing())
     }
   }
+
+  // Make the complete import visible at once; a failure leaves the old catalog intact.
+  const [first, ...remaining] = statements
+  if (first) await db.batch([first, ...remaining])
 
   return { success: true, counts }
 })

@@ -100,7 +100,7 @@ async function importJson(e: Event) {
     toast({ title: 'Import completed', description: importResult.value, toast: 'soft-success' })
     if (fileInput.value) fileInput.value.value = ''
   } catch (e) {
-    showErrorToast(e, 'Import failed', 'Please check your JSON file.')
+    showErrorToast(e, 'Import failed', 'Check the JSON file or try a smaller import.')
   }
 }
 </script>
