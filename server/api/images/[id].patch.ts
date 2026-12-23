@@ -47,21 +47,19 @@ export default defineEventHandler(async (event) => {
     if (aspectLabel !== undefined) {
       updates.aspectLabel = aspectLabel
     }
-    await db.update(images).set(updates).where(eq(images.id, Number(id)))
-
+    const updateImage = db.update(images).set(updates).where(eq(images.id, Number(id)))
     if (Array.isArray(tagsInput)) {
-      await db.delete(imageTags).where(eq(imageTags.imageId, Number(id)))
-
-      for (const tagName of validTags) {
-        try {
-          const tagId = await ensureTag(tagName)
-          await db.insert(imageTags)
-            .values({ imageId: Number(id), tagId })
-            .onConflictDoNothing()
-        } catch (error) {
-          console.error(`Failed to process tag "${tagName}":`, error)
-        }
-      }
+      // Resolve names before replacing links; keep the image and all links atomic.
+      const tagIds: number[] = []
+      for (const tagName of validTags) tagIds.push(await ensureTag(tagName))
+      await db.batch([
+        updateImage,
+        db.delete(imageTags).where(eq(imageTags.imageId, Number(id))),
+        ...tagIds.map(tagId => db.insert(imageTags)
+          .values({ imageId: Number(id), tagId }).onConflictDoNothing()),
+      ])
+    } else {
+      await updateImage
     }
 
     const imageResult = await db.select()

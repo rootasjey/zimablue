@@ -8,11 +8,11 @@ info:
     Authentication:
     - Web: session cookie (nuxt-auth-utils)
     - Apps: Bearer token via /api/api-tokens
-  version: 0.85.10
+  version: 0.113.4
   contact:
     name: Zima Blue
 servers:
-  - url: https://zimablue.com
+  - url: https://zimablue.cc
     description: Production
   - url: http://localhost:3001
     description: Local development
@@ -196,7 +196,21 @@ paths:
         Returns images with optional pagination.
         Without ?limit= returns all images (legacy, raw array).
         With ?limit= returns normalized paginated response.
+        With ?tag_id= returns paginated images belonging to that tag, ordered by id.
+        Save the returned revision and include it on every subsequent page. A 409
+        means the catalog changed: discard the incomplete result and restart.
+        Image view and download counters do not change the revision. The revision
+        represents committed database state, and does not wait for a multi-step
+        admin import or bulk operation to finish.
       parameters:
+        - name: tag_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+          description: Filter by tag id; returns 404 if the tag does not exist
+        - name: revision
+          in: query
+          schema: { type: integer, minimum: 0 }
+          description: Revision returned on the first page; required for a tagged query with offset greater than zero
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 100 }
@@ -221,6 +235,13 @@ paths:
                   success: { type: boolean, enum: [true] }
                   data: { type: array, items: { $ref: '#/components/schemas/Image' } }
                   pagination: { $ref: '#/components/schemas/Pagination' }
+                  revision: { type: integer, description: "Catalog revision, present only for tag-filtered requests" }
+        '400':
+          description: Invalid tag, pagination, or revision parameter
+        '404':
+          description: Tag not found
+        '409':
+          description: Catalog changed since the provided revision; restart from the first page
 
   /api/images/slug/{slug}:
     get:

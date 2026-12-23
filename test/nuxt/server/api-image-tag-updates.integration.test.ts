@@ -52,4 +52,17 @@ describe('real image tag update route', () => {
     expect(response.status).toBe(400)
     expect(await tagCount()).toBe(1)
   })
+  it('rolls back image and links if replacing a tag fails', async () => {
+    await client.execute("CREATE TRIGGER reject_test_tag BEFORE INSERT ON image_tags WHEN NEW.tag_id != 1 BEGIN SELECT RAISE(ABORT, 'test rejection'); END")
+    const original = (await client.execute('SELECT name FROM images WHERE id=1')).rows[0]?.name
+    try {
+      const response = await update({ name: 'Must roll back', description: '', tags: ['Day'] })
+      expect(response.status).toBe(500)
+      expect(await tagCount()).toBe(1)
+      expect((await client.execute('SELECT name FROM images WHERE id=1')).rows[0]?.name).toBe(original)
+    } finally {
+      await client.execute('DROP TRIGGER reject_test_tag')
+    }
+  })
+
 })

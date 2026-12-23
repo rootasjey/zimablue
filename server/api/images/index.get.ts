@@ -5,9 +5,11 @@ import { images, tags, imageTags } from '../../db/schema'
 import { keysToSnake } from '../../utils/case'
 import { computePagination } from '../../utils/api-response'
 import { pickFields } from '../../utils/pick-fields'
+import { listTaggedImages } from '../../utils/tagged-images'
 
 export default eventHandler(async (event) => {
   const query = getQuery(event)
+  if (query.tag_id !== undefined) return listTaggedImages(query)
   const fields = query.fields as string | undefined
   const limit = query.limit ? Number(query.limit) : undefined
   const offset = query.offset ? Number(query.offset) : 0
