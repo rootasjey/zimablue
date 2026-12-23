@@ -60,13 +60,11 @@ export default defineEventHandler(async (event) => {
       })
     }
 
-    // Delete tag relationships first (CASCADE should handle this, but being explicit)
-    await db.delete(imageTags)
-      .where(eq(imageTags.tagId, Number(id)))
-
-    // Delete the tag
-    await db.delete(tags)
-      .where(eq(tags.id, Number(id)))
+    // Avoid exposing a tag without its associations while it is being deleted.
+    await db.batch([
+      db.delete(imageTags).where(eq(imageTags.tagId, Number(id))),
+      db.delete(tags).where(eq(tags.id, Number(id))),
+    ])
 
     return {
       success: true,

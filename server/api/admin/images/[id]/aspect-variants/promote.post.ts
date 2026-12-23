@@ -1,5 +1,5 @@
 import { db } from 'hub:db'
-import { eq } from 'drizzle-orm'
+import { and, eq, ne } from 'drizzle-orm'
 import { images } from '../../../../../db/schema'
 
 export default eventHandler(async (event) => {
@@ -31,40 +31,18 @@ export default eventHandler(async (event) => {
     throw createError({ statusCode: 400, message: 'The new primary must be a variant of the current primary' })
   }
 
-  // If the current primary doesn't have a label, default to 'Portrait'
-  if (!currentPrimary.aspectLabel) {
-    await db.update(images)
-      .set({ aspectLabel: 'Portrait' })
-      .where(eq(images.id, currentPrimaryId))
-  }
-
-  // Get all variants that point to the current primary (excluding the new primary)
-  const otherVariants = await db.select()
-    .from(images)
-    .where(eq(images.aspectGroupId, currentPrimaryId))
-    .all()
-
-  // Demote old primary: make it a variant of the new primary
-  await db.update(images)
-    .set({
-      aspectGroupId: newPrimaryId,
-    })
-    .where(eq(images.id, currentPrimaryId))
-
-  // Promote new primary: clear its aspect_group_id
-  await db.update(images)
-    .set({
-      aspectGroupId: null,
-    })
-    .where(eq(images.id, newPrimaryId))
-
-  // Re-parent all other variants to point to the new primary
-  for (const variant of otherVariants) {
-    if (variant.id === newPrimaryId) continue
-    await db.update(images)
+  // Promote the group atomically so a catalog read cannot see no primary image.
+  await db.batch([
+    db.update(images)
+      .set({ aspectGroupId: newPrimaryId, ...(!currentPrimary.aspectLabel ? { aspectLabel: 'Portrait' } : {}) })
+      .where(eq(images.id, currentPrimaryId)),
+    db.update(images)
+      .set({ aspectGroupId: null })
+      .where(eq(images.id, newPrimaryId)),
+    db.update(images)
       .set({ aspectGroupId: newPrimaryId })
-      .where(eq(images.id, variant.id))
-  }
+      .where(and(eq(images.aspectGroupId, currentPrimaryId), ne(images.id, newPrimaryId))),
+  ])
 
   return { success: true }
 })

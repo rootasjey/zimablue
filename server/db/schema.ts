@@ -80,6 +80,12 @@ export const imageTags = sqliteTable('image_tags', {
   tagImageIdx: index('idx_image_tags_tag_image').on(table.tagId, table.imageId),
 }))
 
+// Monotonic revision used to detect changes between tagged catalog pages.
+export const catalogRevision = sqliteTable('catalog_revision', {
+  id: integer('id').primaryKey(),
+  revision: integer('revision').notNull().default(0),
+})
+
 // Collections table
 export const collections = sqliteTable('collections', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -245,6 +251,7 @@ export const schema = {
   images,
   tags,
   imageTags,
+  catalogRevision,
   collections,
   collectionImages,
   socialQueue,

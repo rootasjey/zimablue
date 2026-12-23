@@ -3,7 +3,6 @@ import { z } from 'zod'
 import type { VariantType } from '~~/shared/types/image'
 import { eq, and, inArray } from 'drizzle-orm'
 import { blob } from 'hub:blob'
-import type { DbImage } from '#shared/types/database'
 import { images } from '../../db/schema'
 
 const bulkDeleteSchema = z.object({
@@ -43,72 +42,45 @@ export default eventHandler(async (event) => {
   const failedDeletes: { id: number, error: string }[] = []
 
   try {
-    // Get all images that exist and belong to the user
-    const existingImages = await db.select({
-        id: images.id,
-        pathname: images.pathname,
-        variants: images.variants,
-        user_id: images.userId
-      })
-      .from(images)
-      .where(and(
-        inArray(images.id, imageIds),
-        eq(images.userId, userId)
-      ))
-      .all() as Pick<DbImage, 'id' | 'pathname' | 'variants' | 'user_id'>[]
-    
-    if (existingImages.length === 0) {
+    // Delete matching database rows in one statement so readers see one catalog state.
+    const removed = await db.delete(images)
+      .where(and(inArray(images.id, imageIds), eq(images.userId, userId)))
+      .returning({ id: images.id, pathname: images.pathname, variants: images.variants })
+
+    if (removed.length === 0) {
       throw createError({
         statusCode: 404,
-        statusMessage: 'No images found or you do not have permission to delete these images'
+        message: 'No images found or you do not have permission to delete these images',
       })
     }
 
-    // Process each image deletion
-    for (const image of existingImages) {
+    // Blob cleanup is intentionally separate from the database transaction.
+    for (const image of removed) {
+      let variants: VariantType[] = []
       try {
-        // Parse variants to get all file paths
-        let variants: Array<VariantType> = []
+        const parsed: unknown = JSON.parse(image.variants || '[]')
+        if (Array.isArray(parsed)) {
+          variants = parsed.filter((variant): variant is VariantType =>
+            variant !== null && typeof variant === 'object' && typeof variant.pathname === 'string',
+          )
+        } else {
+          console.warn(`Invalid variants for image ${image.id}`)
+        }
+      } catch (parseError) {
+        console.warn(`Failed to parse variants for image ${image.id}:`, parseError)
+      }
+      deletedImages.push({ id: image.id, pathname: image.pathname })
+      for (const variant of variants) {
         try {
-          variants = JSON.parse(image.variants || '[]')
-        } catch (parseError) {
-          console.warn(`Failed to parse variants for image ${image.id}:`, parseError)
+          if (variant.pathname) await blob.del(variant.pathname)
+        } catch (blobError) {
+          console.warn(`Failed to delete blob ${variant.pathname}:`, blobError)
         }
-
-        // Delete from database first
-        await db.delete(images)
-          .where(and(
-            eq(images.id, image.id),
-            eq(images.userId, userId)
-          ))
-
-        deletedImages.push({
-          id: image.id,
-          pathname: image.pathname
-        })
-
-        // Delete blob files (don't fail the whole operation if blob deletion fails)
-        for (const variant of variants) {
-          try {
-            if (variant.pathname) {
-              await blob.del(variant.pathname)
-            }
-          } catch (blobError) {
-            console.warn(`Failed to delete blob ${variant.pathname} for image ${image.id}:`, blobError)
-            // Continue with other variants
-          }
-        }
-      } catch (error) {
-        console.error(`Error deleting image ${image.id}:`, error)
-        failedDeletes.push({
-          id: image.id,
-          error: error instanceof Error ? error.message : 'Unknown error'
-        })
       }
     }
 
     // Check for images that weren't found or don't belong to user
-    const foundImageIds = existingImages.map((img: any) => img.id)
+    const foundImageIds = removed.map(image => image.id)
     const notFoundIds = imageIds.filter(id => !foundImageIds.includes(id))
     
     notFoundIds.forEach(id => {
