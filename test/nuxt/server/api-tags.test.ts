@@ -37,7 +37,7 @@ describe('GET /api/tags', () => {
 
     const res = await $fetch('/api/tags?query=landscape')
     expect(res.data).toHaveLength(1)
-    expect(res.data[0].name).toBe('Landscape')
+    expect(res.data[0]?.name).toBe('Landscape')
   })
 
   it('handles empty results', async () => {
