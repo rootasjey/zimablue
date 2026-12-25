@@ -8,7 +8,7 @@ info:
     Authentication:
     - Web: session cookie (nuxt-auth-utils)
     - Apps: Bearer token via /api/api-tokens
-  version: 0.113.5
+  version: 0.114.0
   contact:
     name: Zima Blue
 servers:
@@ -42,10 +42,10 @@ components:
       properties:
         id:            { type: integer }
         name:          { type: string }
-        description:   { type: string }
+        description:   { type: [string, 'null'] }
         slug:          { type: string }
         pathname:      { type: string }
-        variants:      { type: string, description: "JSON string of variant objects" }
+        variants:      { type: [string, 'null'], description: "JSON string of variant objects" }
         w:             { type: integer, description: "Grid width" }
         h:             { type: integer, description: "Grid height" }
         x:             { type: integer, description: "Grid X position" }
@@ -57,8 +57,8 @@ components:
         aspect_label:  { type: string }
         aspect_group_id: { type: integer, nullable: true }
         tags:          { type: array, items: { $ref: '#/components/schemas/Tag' } }
-        created_at:    { type: string, format: date-time }
-        updated_at:    { type: string, format: date-time }
+        created_at:    { type: [string, 'null'], format: date-time }
+        updated_at:    { type: [string, 'null'], format: date-time }
 
     Tag:
       type: object
@@ -66,11 +66,11 @@ components:
         id:          { type: integer }
         name:        { type: string }
         slug:        { type: string }
-        description: { type: string }
-        color:       { type: string }
+        description: { type: [string, 'null'] }
+        color:       { type: [string, 'null'] }
         usage_count: { type: integer }
-        created_at:  { type: string, format: date-time }
-        updated_at:  { type: string, format: date-time }
+        created_at:  { type: [string, 'null'], format: date-time }
+        updated_at:  { type: [string, 'null'], format: date-time }
 
     Collection:
       type: object
@@ -397,6 +397,87 @@ paths:
                 properties:
                   success: { type: boolean, enum: [true] }
                   data: { $ref: '#/components/schemas/SearchData' }
+
+  /api/search/images:
+    get:
+      summary: Search gallery illustrations
+      description: |
+        Searches illustration name, description and associated tag names.
+        Matching names rank first, descriptions second, and tag names third;
+        ties are ordered by illustration id. Each illustration appears once.
+        The search folds case and diacritics and expands œ, æ and ø. It treats
+        the whole query as a literal substring; SQL wildcard characters have
+        no special meaning. Unicode lowercase and NFKD folding cover the named
+        Latin examples but do not implement locale-specific or universal case folding. Variants not shown in the public gallery are omitted.
+        Search candidates are currently scanned in the Worker; request cost is
+        proportional to catalog size and is not bounded by the page size.
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+          description: Trimmed search text; an empty query returns no results
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: revision
+          in: query
+          schema: { type: integer, minimum: 0 }
+          description: Revision from the first page; required when offset is greater than zero
+      responses:
+        '200':
+          description: Ranked paginated illustrations from one catalog revision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, pagination, revision]
+                properties:
+                  success: { type: boolean, enum: [true] }
+                  data: { type: array, items: { $ref: '#/components/schemas/Image' } }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+                  revision: { type: integer }
+        '400': { description: Invalid query, paging or revision parameter }
+        '409': { description: 'Catalog changed; restart pagination (data.code is CATALOG_CHANGED)' }
+
+  /api/search/tags:
+    get:
+      summary: Search tags by name
+      description: |
+        Matches a folded literal substring in tag names. Results are ordered by
+        folded name then id. Pagination is independent from illustration search.
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+          description: Trimmed search text; an empty query returns no results
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: revision
+          in: query
+          schema: { type: integer, minimum: 0 }
+          description: Revision from the first page; required when offset is greater than zero
+      responses:
+        '200':
+          description: Paginated tags from one catalog revision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, pagination, revision]
+                properties:
+                  success: { type: boolean, enum: [true] }
+                  data: { type: array, items: { $ref: '#/components/schemas/Tag' } }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+                  revision: { type: integer }
+        '400': { description: Invalid query, paging or revision parameter }
+        '409': { description: 'Catalog changed; restart pagination (data.code is CATALOG_CHANGED)' }
 
   # ─── Grid ───────────────────────────────────────
   /api/grid:
